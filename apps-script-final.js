@@ -216,8 +216,8 @@ function storeImage(value, prefix, folder, targetFolder) {
   if (!match) return '';
   if (match[2].length > 28000000) throw new Error('حجم الصورة يتجاوز الحد المسموح');
   if (ACTIVE_REQUEST_MEMBER_ID) {
-    enforceRateLimit('drive-image-member', ACTIVE_REQUEST_MEMBER_ID, 30, 60 * 60 * 1000, 'وصلت إلى حد رفع الصور لهذا الوقت');
-    enforceRateLimit('drive-image-global', 'all', 120, 60 * 60 * 1000, 'رفع الصور متوقف مؤقتًا لكثرة الطلبات');
+    enforceRateLimit('drive-image-member', ACTIVE_REQUEST_MEMBER_ID, 300, 60 * 60 * 1000, 'وصلت إلى حد رفع الصور لهذا الوقت');
+    enforceRateLimit('drive-image-global', 'all', 1000, 60 * 60 * 1000, 'رفع الصور متوقف مؤقتًا لكثرة الطلبات');
   }
   const type = match[1].toLowerCase() === 'jpg' ? 'jpeg' : match[1].toLowerCase();
   const blob = Utilities.newBlob(
@@ -1160,7 +1160,7 @@ function revokeMemberSessions(memberId) {
 function enforceRateLimit(scope, identifier, limit, windowMs, message) {
   const cache = CacheService.getScriptCache();
   const now = Date.now();
-  const key = `jalees-rl:${scope}:${sha256Hex(String(identifier || '').trim().toLowerCase()).slice(0, 32)}`;
+  const key = `jalees-rl:v2:${scope}:${sha256Hex(String(identifier || '').trim().toLowerCase()).slice(0, 32)}`;
   let record = null;
   try { record = JSON.parse(cache.get(key) || 'null'); } catch (error) {}
   if (!record || now - Number(record.startedAt || 0) >= windowMs) record = { startedAt: now, count: 0 };
