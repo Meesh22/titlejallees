@@ -215,10 +215,7 @@ function storeImage(value, prefix, folder, targetFolder) {
   const match = raw.match(/^data:image\/(jpeg|jpg|png|webp);base64,([\s\S]+)$/i);
   if (!match) return '';
   if (match[2].length > 28000000) throw new Error('حجم الصورة يتجاوز الحد المسموح');
-  if (ACTIVE_REQUEST_MEMBER_ID) {
-    enforceRateLimit('drive-image-member', ACTIVE_REQUEST_MEMBER_ID, 300, 60 * 60 * 1000, 'وصلت إلى حد رفع الصور لهذا الوقت');
-    enforceRateLimit('drive-image-global', 'all', 1000, 60 * 60 * 1000, 'رفع الصور متوقف مؤقتًا لكثرة الطلبات');
-  }
+  // لا يوجد حد مخصص لعدد صور مختارات النادي؛ تبقى حدود Google الطبيعية فقط.
   const type = match[1].toLowerCase() === 'jpg' ? 'jpeg' : match[1].toLowerCase();
   const blob = Utilities.newBlob(
     Utilities.base64Decode(match[2]),
@@ -1075,7 +1072,7 @@ const ADMIN_API_ACTIONS = new Set([
   'organizeSheets', 'dedupeClubBooks', 'setJoinRequestStatus', 'getPendingMembers',
   'setMemberStatus', 'setConsultantStatus', 'setSupervisorStatus', 'banMember',
   'setMemberType', 'purgeDeletedItem', 'repairTrash', 'saveSelectionQuote',
-  'deleteSelectionQuote', 'deleteSelectionItems', 'saveWeeklyReport', 'deleteWeeklyReport',
+  'deleteSelectionQuote', 'deleteSelectionItems', 'saveSelectionWindow', 'saveWeeklyReport', 'deleteWeeklyReport',
   'deleteAllWeeklyReports', 'toggleSelectionQuote', 'saveCompetition',
   'deleteCompetition', 'saveReadingTip', 'deleteReadingTip', 'deleteConsultation',
   'getPendingRegistrations',
@@ -3676,8 +3673,10 @@ function doPost(e) {
     if (action === 'saveReadingTip') {
       const sheet = getReadingTipsSheet(ss);
       const tipId = String(data.id || `tip-${Date.now()}`);
+      const windowsFolder = DriveApp.getFoldersByName('نوافذ قرائية 1');
+      const targetFolder = windowsFolder.hasNext() ? windowsFolder.next() : DriveApp.createFolder('نوافذ قرائية 1');
       const rowData = [
-        tipId, data.title || '', data.body || '', storeImage(data.image, 'tip', null, getSelectionFolder('windows')),
+        tipId, data.title || '', data.body || '', storeImage(data.image, 'tip', null, targetFolder),
         data.createdAt || Date.now(), data.createdBy || '', '', ''
       ];
       const lastRow = sheet.getLastRow();
@@ -3699,6 +3698,20 @@ function doPost(e) {
         '', '', String(data.createdBy || 'مشرف')
       );
       return output({ success: true, id: tipId, message: 'تم حفظ النصيحة' });
+    }
+
+    if (action === 'saveSelectionWindow') {
+      const sheet = getReadingTipsSheet(ss);
+      const tipId = String(data.id || `tip-${Date.now()}`);
+      const folders = DriveApp.getFoldersByName('نوافذ قرائية 1');
+      const folder = folders.hasNext() ? folders.next() : DriveApp.createFolder('نوافذ قرائية 1');
+      const image = storeImage(data.image, 'tip', null, folder);
+      if (!image) throw new Error('أضف صورة النافذة القرائية');
+      sheet.appendRow([
+        tipId, 'نافذة قرائية', '', image, data.createdAt || Date.now(),
+        data.createdBy || 'مشرف', '', ''
+      ]);
+      return output({ success: true, id: tipId, image: image, message: 'تم نشر النافذة القرائية' });
     }
 
     if (action === 'getReadingTips') {

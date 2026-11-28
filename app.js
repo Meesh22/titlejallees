@@ -76,7 +76,7 @@ const MAIN_API_ACTIONS = new Set([
   'setConsultantStatus', 'setMemberType', 'setSupervisorStatus', 'banMember',
   'getBookSummaries', 'saveBookSummary', 'deleteBookSummary',
   'getReadingLists', 'saveReadingList', 'deleteReadingList',
-  'getSelectionQuotes', 'toggleSelectionQuote', 'deleteAllSelectionQuotes', 'deleteAllReadingTips',
+  'getSelectionQuotes', 'toggleSelectionQuote', 'deleteAllSelectionQuotes', 'deleteAllReadingTips', 'saveSelectionWindow',
   'saveSelectionImagesToDrive', 'uploadImagesToDrive',
   'getWeeklyReports', 'saveWeeklyReport', 'deleteWeeklyReport', 'deleteAllWeeklyReports',
   'describeSpreadsheet', 'organizeSheets', 'dedupeClubBooks', 'getLikes', 'toggleLike',
@@ -9408,7 +9408,7 @@ async function handleGlobalClick(event) {
     }
     case 'download-selection-images': {
       if (!isSupervisor()) { toast('غير مصرح', 'info'); break; }
-      const dlKey = actionEl.dataset.key === 'windows' ? 'windows' : 'quotes';
+      const dlKey = actionEl.dataset.key === 'windows' ? 'windows' : (actionEl.dataset.key === 'lists' ? 'lists' : 'quotes');
       const input = document.createElement('input');
       input.type = 'file';
       input.accept = 'image/*';
@@ -9425,7 +9425,7 @@ async function handleGlobalClick(event) {
           try {
             const imageData = await prepareUploadImage(file);
             if (dlKey === 'windows') {
-              const result = await cloudRequest('saveReadingTip', {
+              const result = await cloudRequest('saveSelectionWindow', {
                 id: 'tip-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
                 title: 'نافذة قرائية',
                 body: '',
@@ -9434,6 +9434,7 @@ async function handleGlobalClick(event) {
                 createdBy: (currentMember && currentMember.name) || 'مشرف'
               });
               if (result && result.success === true) saved++;
+              else if (files.length === 1) toast((result && (result.message || result.error)) || 'تعذر رفع النافذة القرائية', 'info');
             } else if (dlKey === 'lists') {
               try {
                 const r = await cloudRequest('uploadImagesToDrive', { key: 'lists', images: [imageData] });
