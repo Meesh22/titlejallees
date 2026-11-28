@@ -1561,7 +1561,7 @@ function openRecordedMeetingComposer(recordId = '') {
       bindGalleryPicker(gallery, galleryImages, renderGallery);
     };
 
-    fileInput.addEventListener('change', async () => {
+     fileInput.addEventListener('change', async () => {
       const files = [...(fileInput.files || [])].slice(0, 12);
       if (!files.length) return;
       status.textContent = 'جارٍ تجهيز الصور…';
@@ -1717,7 +1717,7 @@ function renderMeetingCard() {
     ? `object-position:${clamp(Number(meeting.imagePosX) || 50, 0, 100)}% ${clamp(Number(meeting.imagePosY) || 50, 0, 100)}%;transform:scale(${(clamp(Number(meeting.imageScale) || 100, 100, 300) / 100).toFixed(2)})`
     : '';
   const imageMarkup = meeting.image
-    ? `<img class="meeting-poster" style="${cropStyle}" src="${esc(imageThumb(meeting.image, 1600))}" alt="إعلان ${esc(meeting.title || 'اللقاء')}" loading="lazy" decoding="async">`
+     ? `<img class="meeting-poster" style="${cropStyle}" src="${esc(imageThumb(meeting.image, 2400))}" alt="إعلان ${esc(meeting.title || 'اللقاء')}" loading="lazy" decoding="async">`
     : `<div class="meeting-poster-placeholder"><svg class="ic"><use href="#i-calendar"/></svg><span>لقاء جليس القادم</span></div>`;
 
   root.innerHTML = `
@@ -3518,7 +3518,7 @@ function openAddBook() {
       if (!file) return;
       status.textContent = 'جارٍ تجهيز الصورة…';
       try {
-        imageData = await compressMeetingImage(file);
+         imageData = await prepareUploadImage(file);
         preview.innerHTML = `<img src="${imageData}" alt="غلاف الكتاب" style="width:100%;max-height:260px;object-fit:contain;border-radius:10px"><button type="button" class="meeting-image-remove" id="add-book-image-remove" aria-label="إزالة الصورة">×</button>`;
         preview.hidden = false;
         status.textContent = 'الصورة جاهزة — تُعرض كاملة تلقائيًا';
@@ -3703,8 +3703,8 @@ function openEditClubBook(bookId) {
         return;
       }
       status.textContent = 'جارٍ تجهيز الصورة…';
-      try {
-        imageData = await compressMeetingImage(file);
+       try {
+         imageData = await prepareUploadImage(file);
         preview.src = imageData;
         previewWrap.hidden = false;
         status.textContent = 'الصورة الجديدة جاهزة';
@@ -4217,9 +4217,7 @@ async function openMemberProfileSheet(name) {
     : (approved ? clubRoleOf(approved) : (member ? (member.role === 'consultant' ? 'مستشار' : 'عضو جليس') : 'عضو جليس'));
   /* رئيس النادي: محمد صالح الدبيخي فقط */
   const isClubChair = normalizeName(target) === normalizeName(CLUB_CHAIR_NAME);
-  const joined = isSelf
-    ? state.profile.joined
-    : (approved && approved.joinedAt ? toAr(new Date(Number(approved.joinedAt)).getFullYear()) : (member ? '٢٠٢٤' : ''));
+   const joined = isSelf ? state.profile.joined : '';
   const photo = isSelf
     ? (state.profile.photo || (currentMember && currentMember.photo) || '')
     : (approved && approved.photo ? approved.photo : '');
@@ -6876,7 +6874,7 @@ function openCompetitionComposer(comp, item) {
       const file = imageInput.files && imageInput.files[0];
       if (!file) return;
       try {
-        imageData = await compressMeetingImage(file);
+         imageData = await prepareUploadImage(file);
         if (previewImg) { previewImg.src = imageData; previewWrap.hidden = false; }
       } catch (error) { toast('تعذر تجهيز الصورة', 'info'); }
     });
@@ -8045,12 +8043,12 @@ function openReadingTipComposer() {
       const file = fileInput.files && fileInput.files[0];
       if (!file) return;
       if (!file.type.startsWith('image/')) { toast('اختر ملف صورة صالحًا', 'info'); fileInput.value = ''; return; }
-      status.textContent = 'جارٍ تجهيز الصورة…';
-      try {
-        imageData = await compressMeetingImage(file);
-        preview.src = imageData;
+       status.textContent = 'جارٍ تجهيز الصورة…';
+       try {
+         imageData = await prepareUploadImage(file);
+         preview.src = imageData;
         previewWrap.hidden = false;
-        if (!previewWrap.dataset.cropInit) {
+         if (!previewWrap.dataset.cropInit) {
           previewWrap.dataset.cropInit = '1';
           cropState = createCropControls(previewWrap, preview, { fixedWidth: READING_WINDOW_WIDTH, fixedHeight: READING_WINDOW_HEIGHT });
         }
@@ -8188,9 +8186,7 @@ function renderApprovedMembers(root, members) {
     const color = known ? known.color : '#C59B63';
     const isSupervisorMember = member.role === 'supervisor';
     const isConsultant = member.role === 'consultant';
-    const joined = Number(member.joinedAt)
-      ? `منذ ${toAr(new Date(Number(member.joinedAt)).getFullYear())}`
-      : '';
+     const joined = '';
     const photo = memberPhoto(member.name, member.photo || '');
     const roleLabel = isSupervisorMember ? 'مشرف النادي' : (isConsultant ? 'مستشار' : (member.memberType === 'friend' ? 'صديق جليس' : 'عضو جليس'));
     const canManage = isSupervisor() && member.row && !isSupervisorMember;
@@ -8748,10 +8744,10 @@ function openMeetingComposer() {
       }
       status.textContent = 'جارٍ تجهيز الصورة…';
       try {
-        imageData = await compressMeetingImage(file);
-        preview.src = imageData;
-        previewWrap.hidden = false;
-        if (!previewWrap.dataset.cropInit) {
+         imageData = await prepareUploadImage(file);
+         preview.src = imageData;
+         previewWrap.hidden = false;
+         if (!previewWrap.dataset.cropInit) {
           previewWrap.dataset.cropInit = '1';
           crop = createCropControls(previewWrap, preview, { fixedWidth: 397, fixedHeight: 320 });
         }
@@ -8781,7 +8777,8 @@ function openMeetingComposer() {
       const time = root.querySelector('#meeting-time-input').value;
       if (!title || !date || !time) { toast('أكمل العنوان والتاريخ والوقت', 'info'); return; }
 
-      const finalImage = imageData ? await cropImageDataUrl(imageData, crop) : '';
+       // نحفظ الصورة الأصلية؛ القصّ يطبّق بصريًا في البطاقة حتى لا تنخفض الجودة.
+       const finalImage = imageData;
       const meeting = {
         id: `meeting-${Date.now()}`,
         title,
@@ -8790,9 +8787,9 @@ function openMeetingComposer() {
         time,
         location: root.querySelector('#meeting-location-input').value.trim(),
         image: finalImage,
-        imagePosX: 50,
-        imagePosY: 50,
-        imageScale: 100,
+         imagePosX: crop && crop.x !== undefined ? clamp(Number(crop.x) * 100, 0, 100) : 50,
+         imagePosY: crop && crop.y !== undefined ? clamp(Number(crop.y) * 100, 0, 100) : 50,
+         imageScale: crop && crop.zoom ? clamp(100 + (1 - Number(crop.zoom)) * 100, 100, 300) : 100,
         createdAt: Date.now(),
         createdBy: currentMember.name
       };

@@ -228,7 +228,8 @@ function storeImage(value, prefix, folder, targetFolder) {
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   } catch (error) { /* قد تمنع سياسة النطاق المشاركة العامة */ }
   // حفظ بحجم مناسب وجودة عالية (2000px — توازن بين الحجم والجودة)
-  return `https://lh3.googleusercontent.com/d/${file.getId()}=w2000`;
+  const outputWidth = /meeting/i.test(String(prefix || '')) ? 's0' : 'w2000';
+  return `https://lh3.googleusercontent.com/d/${file.getId()}=${outputWidth}`;
 }
 
 /* ---- ملفات عامة (صور وملفات PDF): تُرفع إلى Drive ويُخزَّن رابط ---- */
