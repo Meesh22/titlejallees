@@ -1075,7 +1075,7 @@ const ADMIN_API_ACTIONS = new Set([
   'organizeSheets', 'dedupeClubBooks', 'setJoinRequestStatus', 'getPendingMembers',
   'setMemberStatus', 'setConsultantStatus', 'setSupervisorStatus', 'banMember',
   'setMemberType', 'purgeDeletedItem', 'repairTrash', 'saveSelectionQuote',
-  'deleteSelectionQuote', 'saveWeeklyReport', 'deleteWeeklyReport',
+  'deleteSelectionQuote', 'deleteSelectionItems', 'saveWeeklyReport', 'deleteWeeklyReport',
   'deleteAllWeeklyReports', 'toggleSelectionQuote', 'saveCompetition',
   'deleteCompetition', 'saveReadingTip', 'deleteReadingTip', 'deleteConsultation',
   'getPendingRegistrations',
@@ -1085,7 +1085,7 @@ const ADMIN_API_ACTIONS = new Set([
   'getMailStatus', 'getDeletedItems', 'trashAudit', 'deleteActivity', 'updateClubBook',
   'deleteClubBook', 'addLibraryCategory', 'renameLibraryCategory',
   'deleteLibraryCategory', 'restoreLibraryCategory', 'saveReadingList',
-  'deleteReadingList', 'saveMeeting', 'deleteMeeting', 'saveRecordedMeeting',
+  'deleteReadingList', 'deleteReadingItems', 'saveMeeting', 'deleteMeeting', 'saveRecordedMeeting',
   'deleteRecordedMeeting', 'saveActivity', 'getJoinRequests',
   'deleteSelectionImage', 'shareSelectionFolder', 'getSelectionFolders', 'setSelectionFolder',
   'moveSelectionImage', 'moveAllSelectionImages', 'deleteAllSelectionQuotes', 'deleteAllReadingTips',
@@ -3175,6 +3175,30 @@ function doPost(e) {
          } catch (e) { /* تجاهل */ }
        });
       return output({ success: true, saved: saved, total: images.length, message: 'تم حفظ ' + saved + ' من ' + images.length + ' صورة في Drive (' + folderName + ')' });
+    }
+
+    if (action === 'deleteSelectionItems' || action === 'deleteReadingItems') {
+      const key = action === 'deleteReadingItems' ? 'windows' : (data.key === 'lists' ? 'lists' : 'quotes');
+      const ids = new Set((Array.isArray(data.ids) ? data.ids : []).map(String));
+      if (!ids.size) return output({ success: true, removed: 0 });
+      const sheet = key === 'windows' ? getReadingTipsSheet(ss)
+        : key === 'lists' ? getReadingListsSheet(ss) : getSelectionQuotesSheet(ss);
+      const lastRow = sheet.getLastRow();
+      let removed = 0;
+      if (lastRow >= 2) {
+        const rows = sheet.getRange(2, 1, lastRow - 1, 8).getValues();
+        for (let i = rows.length - 1; i >= 0; i--) {
+          if (ids.has(String(rows[i][0] || ''))) {
+            if (key === 'quotes' || key === 'windows') {
+              sheet.getRange(i + 2, 7, 1, 2).setValues([[Date.now(), data.by || 'مشرف']]);
+            } else {
+              sheet.getRange(i + 2, 8, 1, 2).setValues([[Date.now(), data.by || 'مشرف']]);
+            }
+            removed++;
+          }
+        }
+      }
+      return output({ success: true, removed: removed });
     }
  
     if (action === 'deleteAllSelectionQuotes') {

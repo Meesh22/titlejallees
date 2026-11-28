@@ -7542,6 +7542,7 @@ function selectionQuoteCardHTML(item) {
   const hasImage = Boolean(item.image);
   return `
     <article class="selection-quote-card${hasImage ? ' has-image' : ''}">
+      ${isSupervisor() ? `<label class="selection-select"><input type="checkbox" data-selection-id="${esc(item.id)}"><span>تحديد</span></label>` : ''}
       ${hasImage
         ? `<img class="selection-quote-image" src="${esc(imageThumb(item.image, 520))}" alt="اقتباس مختار${item.book ? ` من ${esc(item.book)}` : ''}" loading="lazy" decoding="async">`
         : `<blockquote class="selection-quote-text"><p>«${esc(item.text || '')}»</p><footer>${esc(item.book || '')}${item.bookAuthor ? ` — ${esc(item.bookAuthor)}` : ''}${item.authorName ? ` · ${esc(item.authorName)}` : ''}</footer></blockquote>`}
@@ -7559,8 +7560,9 @@ function selectionFolderCardHTML(item, key) {
     </article>`;
 }
 
-function openSelectionImageViewer(src) {
+function openSelectionImageViewer(src, section = '') {
   if (!src) return;
+  const activeSection = section || document.querySelector('#selections-tabs .chip-filter.active')?.dataset.selectionTab || 'quotes';
   openSheet(`
     <div class="sheet-head">
       <div><h2>صورة</h2></div>
@@ -7571,7 +7573,13 @@ function openSelectionImageViewer(src) {
     </div>
     <div class="selection-image-viewer">
       <img src="${esc(src)}" alt="" loading="eager" decoding="async">
-    </div>`, (root) => {}, { fullscreen: true });
+    </div>`, (root) => {}, {
+      fullscreen: true,
+      backTo: () => {
+        if (activeSection === 'windows') openReadingWindowSheet();
+        else openClubSelectionsSheet(activeSection === 'lists' ? 'lists' : 'quotes');
+      }
+    });
 }
 
 async function downloadImagesBulk(urls) {
@@ -7613,6 +7621,7 @@ function renderSelectionsQuotes(panel) {
       <div><span class="eyebrow">اقتباسات مختارة</span><p>صور الاقتباسات التي يختارها المشرفون</p></div>
       ${isSupervisor() ? `<div class="selections-head-actions">
         <button class="btn btn-sm btn-ghost" type="button" data-action="download-selection-images" data-key="quotes">تنزيل صور</button>
+        <button class="btn btn-sm btn-ghost" type="button" data-action="delete-selected-items" data-key="quotes">حذف المحدد</button>
       </div>` : ''}
     </div>
     <div class="selections-quotes" id="selections-quotes-list"></div>`;
@@ -7734,6 +7743,7 @@ async function renderSelectionsWindows(panel) {
       <div><span class="eyebrow">نوافذ قرائية</span><p>صور ونصائح يضيفها المشرف</p></div>
       ${isSupervisor() ? `<div class="selections-head-actions">
         <button class="btn btn-sm btn-ghost" type="button" data-action="download-selection-images" data-key="windows">تنزيل صور</button>
+        <button class="btn btn-sm btn-ghost" type="button" data-action="delete-selected-items" data-key="windows">حذف المحدد</button>
       </div>` : ''}
     </div>
     <div class="reading-windows-gallery" id="selections-windows"><p class="deleted-items-loading">جارٍ تحميل النوافذ القرائية…</p></div>`;
@@ -7753,6 +7763,7 @@ async function renderSelectionsLists(panel) {
       <div><span class="eyebrow">قوائم قرائية مختارة</span><p>قوائم يختارها المشرف من مكتبة النادي</p></div>
       ${isSupervisor() ? `<div class="selections-head-actions">
         <button class="btn btn-sm btn-ghost" type="button" data-action="download-selection-images" data-key="lists">تنزيل صور</button>
+        <button class="btn btn-sm btn-ghost" type="button" data-action="delete-selected-items" data-key="lists">حذف المحدد</button>
       </div>` : ''}
     </div>
     <div id="selections-lists"><p class="deleted-items-loading">جارٍ تحميل القوائم…</p></div>`;
@@ -7765,6 +7776,7 @@ async function renderSelectionsLists(panel) {
   } else {
     box.innerHTML = lists.map((list) => `
       <article class="reading-list-card">
+        ${isSupervisor() ? `<label class="selection-select"><input type="checkbox" data-selection-id="${esc(list.id)}"><span>تحديد</span></label>` : ''}
         ${list.cover ? `<img class="reading-list-cover" src="${esc(imageThumb(list.cover, 900))}" alt="${esc(list.title || 'قائمة قرائية')}" loading="lazy" decoding="async">` : ''}
         <div class="reading-list-head">
           <div>
@@ -7920,6 +7932,7 @@ async function loadReadingTips(container) {
     }
     container.innerHTML = tips.map((tip) => `
       <article class="reading-window-card${tip.image ? '' : ' is-text'}">
+        ${isSupervisor() ? `<label class="selection-select"><input type="checkbox" data-selection-id="${esc(tip.id)}"><span>تحديد</span></label>` : ''}
         <button class="reading-window-card-open" type="button" data-action="open-reading-window" data-id="${esc(tip.id)}" aria-label="عرض ${esc(tip.title || 'نافذة قرائية')}">
           <span class="reading-window-card-media">
             ${tip.image
@@ -9390,7 +9403,7 @@ async function handleGlobalClick(event) {
       openReadingWindowViewer(id);
       break;
     case 'open-selection-image': {
-      openSelectionImageViewer(actionEl.dataset.src);
+      openSelectionImageViewer(actionEl.dataset.src, actionEl.dataset.key || '');
       break;
     }
     case 'download-selection-images': {
@@ -9468,6 +9481,23 @@ async function handleGlobalClick(event) {
           }
         }
       });
+      break;
+    }
+    case 'delete-selected-items': {
+      if (!isSupervisor()) { toast('غير مصرح', 'info'); break; }
+      const selectedKey = actionEl.dataset.key === 'windows' ? 'windows' : (actionEl.dataset.key === 'lists' ? 'lists' : 'quotes');
+      const ids = Array.from(document.querySelectorAll('#selections-panel input[data-selection-id]:checked')).map((input) => input.dataset.selectionId);
+      if (!ids.length) { toast('حدد العناصر المراد حذفها أولًا', 'info'); break; }
+      const action = selectedKey === 'windows' ? 'deleteReadingItems' : 'deleteSelectionItems';
+      const result = await cloudRequest(action, { key: selectedKey, ids, by: (currentMember && currentMember.name) || 'مشرف' });
+      if (!result || result.success !== true) { toast('تعذر حذف العناصر المحددة', 'info'); break; }
+      toast('تم حذف ' + toAr(result.removed || ids.length) + ' عنصر', 'trash');
+      const panel = document.querySelector('#selections-panel');
+      if (panel) {
+        if (selectedKey === 'windows') renderSelectionsWindows(panel);
+        else if (selectedKey === 'lists') renderSelectionsLists(panel);
+        else renderSelectionsQuotes(panel);
+      }
       break;
     }
     case 'delete-selection-image': {

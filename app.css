@@ -3341,6 +3341,9 @@ textarea::placeholder { color: #A9B1AC; }
   background: var(--white); border: 1px solid rgba(197, 155, 99, .3);
   box-shadow: 0 8px 18px rgba(30, 58, 43, .08);
 }
+.selection-select { position:absolute; z-index:2; inset-block-start:7px; inset-inline-start:7px; display:flex; align-items:center; gap:4px; padding:4px 7px; border-radius:999px; background:rgba(255,255,255,.92); color:var(--green-700); font-size:8px; font-weight:800; cursor:pointer; }
+.selection-select input { accent-color:var(--green-600); }
+.reading-window-card .selection-select, .reading-list-card .selection-select { inset-inline-start:7px; }
 .selection-quote-image { display: block; width: 100%; height: auto; border-radius: 13px; background: var(--paper-2); }
 .selection-quote-text { margin: 0; padding: 14px 15px; border-radius: 14px; background: #F8F5EE; border-right: 3px solid var(--gold); }
 .selection-quote-text p { font-family: var(--serif); font-size: 15px; line-height: 1.9; color: var(--green-700); }
