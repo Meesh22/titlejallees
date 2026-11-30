@@ -3090,12 +3090,14 @@ function doPost(e) {
         safeSheetValue(data.bookAuthor || ''), safeSheetValue(data.summary || ''), data.createdAt || Date.now(), '', '',
         data.pdfUrl ? storePdf(data.pdfUrl, 'summary') : ''
       ]);
-      notifySupervisors(
-        ss, 'summary',
-        'ملخص كتاب جديد',
-        (data.memberName || 'عضو') + ' — ' + String(data.bookTitle || ''),
-        '', memberId, String(data.memberName || '')
-      );
+      try {
+        notifySupervisors(
+          ss, 'summary',
+          'ملخص كتاب جديد',
+          (data.memberName || 'عضو') + ' — ' + String(data.bookTitle || ''),
+          '', memberId, String(data.memberName || '')
+        );
+      } catch (notifyError) { /* الإشعار لا يمنع النشر */ }
       return output({ success: true, id: summaryId, message: 'تم نشر الملخص' });
     }
 
@@ -3108,6 +3110,7 @@ function doPost(e) {
         for (let i = 0; i < ids.length; i++) {
           if (String(ids[i][0] || '') === summaryId) {
             sheet.getRange(i + 2, 8, 1, 2).setValues([[Date.now(), data.by || 'مشرف']]);
+            try { sheet.getRange(i + 2, 1, 1, 10).setBackground('#F4CCCC'); } catch (colorError) {}
             return output({ success: true, message: 'تم حذف الملخص' });
           }
         }

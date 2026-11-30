@@ -6752,14 +6752,6 @@ function openActivityDetails(item, row) {
         </div>` : ''}
       ${isSupervisor() ? `<button class="btn btn-gold btn-block" type="button" id="activity-edit"><svg class="ic"><use href="#i-edit"/></svg> تعديل التعريف والأنشطة</button>` : ''}
       ${isSupervisor() ? `<button class="btn btn-sm btn-ghost btn-block" type="button" id="activity-add-program"><svg class="ic"><use href="#i-plus"/></svg> إضافة برنامج/كتاب للقراءة</button>` : ''}
-      ${isCompetitions ? `
-        <div id="competitions-section" class="competitions">
-          <div class="competitions-head">
-            <h4 class="competitions-title">المسابقات القرائية</h4>
-            ${isSupervisor() ? '<button class="btn btn-sm btn-gold" type="button" id="comp-add"><svg class="ic"><use href="#i-plus"/></svg> إضافة مسابقة</button>' : ''}
-          </div>
-          <div id="competitions-list" class="competitions-list"><p class="deleted-items-loading">جارٍ تحميل المسابقات…</p></div>
-        </div>` : ''}
     </div>`, (root) => {
     const edit = root.querySelector('#activity-edit');
     if (edit) edit.addEventListener('click', () => openActivityEditor(item, row));
@@ -6876,6 +6868,14 @@ function openCompetitionJoinSheet(id) {
       closeSheet();
     });
   }, { backTo: () => openCompetitionDetail(String(comp.id)) });
+}
+
+function openCompetitionsSheet() {
+  openSheet(`
+    ${sheetHead('المسابقات القرائية', 'نظام مستقل عن برامج القراءة — شارك في المسابقات الجارية', { back: true })}
+    <div class="competitions"><div id="competitions-list" class="competitions-list"><p class="deleted-items-loading">جارٍ تحميل المسابقات…</p></div></div>`, null, { backTo: openMoreSheet });
+  const root = document.querySelector('#sheet-root .sheet');
+  if (root) renderCompetitions(root, CLUB_ACTIVITY_GROUPS[0].items[1]);
 }
 
 async function renderCompetitions(root, item) {
@@ -7367,7 +7367,7 @@ function openBookSummaryComposer() {
         pdfUrl,
         createdAt: Date.now()
       });
-      if (!result || result.success !== true) { toast('تعذر نشر الملخص', 'info'); return; }
+      if (!result || result.success !== true) { toast(cleanServerError(result, 'تعذر نشر الملخص'), 'info'); return; }
       toast('تم نشر ملخصك في قائمة الملخصات', 'check');
       closeSheet();
       setTimeout(() => openBookSummariesSheet(), 340);
@@ -7423,8 +7423,8 @@ async function openWeeklyReportSheet() {
         <span class="weekly-hero-icon"><svg class="ic"><use href="#i-users"/></svg></span>
         <span class="weekly-hero-body">
           <span class="weekly-hero-kicker">قائمة الاسبوع</span>
-          <strong>ترتيب الأكثر قراءة هذا الأسبوع</strong>
-          <small>الأعضاء المسجلون فقط — اضغط لعرض الترتيب الكامل</small>
+          <strong>تقرير قراءة أعضاء نادي جليس الاسبوعي</strong>
+
         </span>
         <span class="weekly-hero-arrow"><svg class="ic"><use href="#i-chevron-left"/></svg></span>
         <span class="weekly-hero-preview" id="weekly-week-list"></span>
@@ -7452,15 +7452,15 @@ function openReadingLogSheet() {
     <form id="reading-log-form" novalidate>
       <div class="field">
         <label for="log-pages">عدد الصفحات المقروءة</label>
-        <input class="input" id="log-pages" type="number" min="1" placeholder="مثال: 25" required>
+        <input class="input" id="log-pages" type="number" min="1" placeholder="عدد الصفحات" required>
       </div>
       <div class="field">
         <label for="log-book">عنوان الكتاب (اختياري)</label>
-        <input class="input" id="log-book" placeholder="مثال: صاحبة الجلالة">
+        <input class="input" id="log-book" placeholder="عنوان الكتاب">
       </div>
       <div class="field">
         <label for="log-author">اسم المؤلف (اختياري)</label>
-        <input class="input" id="log-author" placeholder="مثال: مصطفى أمين">
+        <input class="input" id="log-author" placeholder="اسم المؤلف">
       </div>
       <div class="field">
         <label for="log-idea">فكرة الكتاب (اختياري)</label>
@@ -7657,7 +7657,10 @@ async function openWeekLeaderboardSheet() {
             <span class="weekly-table-cell">${toAr(m.daily)}</span>
           </div>`).join('') || '<p class="muted sm">لا توجد بيانات</p>'}
       </div>
-    </div>`, null, { backTo: openWeeklyReportSheet });
+    <div class="weekly-print-wrap">
+      <button class="btn btn-ghost btn-block weekly-print-btn" type="button" data-action="print-weekly-report">طباعة التقرير</button>
+    </div>
+  </div>`, null, { backTo: openWeeklyReportSheet });
 }
 
 async function collectAllMemberEntries() {
@@ -7772,7 +7775,7 @@ function renderWeeklyReports() {
   const toolbar = `
     <div class="weekly-report-toolbar">
       <div class="weekly-report-toolbar-text">
-        <span class="eyebrow">تقارير النادي</span>
+        <span class="eyebrow">تقارير النادي — الماضية</span>
         <strong>${toAr(reports.length)} تقرير أسبوعي</strong>
       </div>
       <div class="weekly-report-tools">
@@ -8325,7 +8328,7 @@ function openReadingListComposer() {
         createdAt: Date.now(),
         createdBy: (currentMember && currentMember.name) || 'مشرف'
       });
-      if (!result || result.success !== true) { toast('تعذر حفظ القائمة', 'info'); return; }
+      if (!result || result.success !== true) { toast(cleanServerError(result, 'تعذر حفظ القائمة'), 'info'); return; }
       toast('تم حفظ القائمة القرائية', 'check');
       closeSheet();
       setTimeout(() => openClubSelectionsSheet('lists'), 340);
@@ -8539,7 +8542,7 @@ function openReadingTipComposer() {
         createdAt: Date.now(),
         createdBy: (currentMember && currentMember.name) || 'مشرف'
       });
-      if (!result || result.success !== true) { toast('تعذر حفظ النصيحة', 'info'); return; }
+      if (!result || result.success !== true) { toast(cleanServerError(result, 'تعذر حفظ النصيحة'), 'info'); return; }
       toast('تم نشر النصيحة في النافذة القرائية', 'check');
       invalidateSelectionImages('windows');
       closeSheet();
@@ -8575,6 +8578,11 @@ function openMoreSheet() {
       <button class="more-item" type="button" data-action="book-summaries">
         <span class="more-icon"><svg class="ic"><use href="#i-article"/></svg></span>
         <div class="more-body"><strong>ملخصات الكتب</strong><p>ملخصات الكتب التي كتبها أعضاء النادي</p></div>
+        <svg class="ic chev"><use href="#i-chevron-left"/></svg>
+      </button>
+      <button class="more-item" type="button" data-action="competitions-only">
+        <span class="more-icon"><svg class="ic"><use href="#i-award"/></svg></span>
+        <div class="more-body"><strong>المسابقات القرائية</strong><p>مسابقات النادي — نظام مستقل عن برامج القراءة</p></div>
         <svg class="ic chev"><use href="#i-chevron-left"/></svg>
       </button>
       <button class="more-item" type="button" data-action="club-programs">
@@ -9829,6 +9837,10 @@ async function handleGlobalClick(event) {
     case 'open-week-leaderboard':
       openWeekLeaderboardSheet();
       break;
+    case 'print-weekly-report': {
+      window.print();
+      break;
+    }
     case 'week-participants': {
       const anchor = await weekAnchor();
       const ws = toISO(startOfWeek(fromISO(anchor.date)));
@@ -9878,6 +9890,9 @@ async function handleGlobalClick(event) {
       });
       break;
     }
+    case 'competitions-only':
+      openCompetitionsSheet();
+      break;
     case 'open-competition-detail':
       openCompetitionDetail(id);
       break;

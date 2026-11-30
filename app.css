@@ -3391,6 +3391,30 @@ textarea::placeholder { color: #A9B1AC; }
 .weekly-rank-bar i { display:block; height:100%; border-radius:999px; background:linear-gradient(90deg,#D8B47A,#A67E45); }
 .weekly-rank-pages { font-size:11px; font-weight:850; color:var(--gold-700); text-align:end; }
 .weekly-rank-pages small { font-size:7.5px; font-weight:600; color:var(--muted); }
+@media print {
+  body * { visibility: hidden !important; }
+  #sheet-root, #sheet-root * { visibility: visible !important; }
+  #sheet-root { position: absolute !important; inset: 0 !important; width: 100% !important; }
+  .sheet-backdrop, .sheet-grabber, .sheet-head-actions, .weekly-print-wrap, .sheet-back, .sheet-close { display: none !important; }
+  .sheet { transform: none !important; box-shadow: none !important; }
+  .weekly-table { overflow: visible !important; }
+  .weekly-table-head, .weekly-table-row { min-width: 0 !important; }
+}
+@media (max-width: 600px) {
+  .weekly-board-head { padding:14px 12px 16px; }
+  .weekly-board-head h3 { font-size:14px; }
+  .weekly-week-number strong { font-size:34px; }
+  .weekly-new-week, .weekly-share, .weekly-participants { font-size:7.5px; padding:5px 8px; inset-block-start:10px; }
+  .weekly-new-week { inset-block-start:38px; }
+  .weekly-podium { gap:6px; }
+  .weekly-podium-item { padding:10px 5px 9px; }
+  .weekly-podium-avatar { width:32px; height:32px; font-size:12px; }
+  .weekly-podium-item b { font-size:8.5px; }
+  .weekly-table { overflow-x:auto; }
+  .weekly-table-head, .weekly-table-row { grid-template-columns:22px minmax(90px,1.3fr) repeat(6,minmax(40px,.8fr)); min-width:440px; gap:2px; font-size:8px; }
+  .weekly-table-name { font-size:8.5px; }
+  .weekly-table-cell { font-size:8px; }
+}
 .reading-log-list { display:grid; gap:6px; margin-top:12px; }
 .reading-log-item { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 11px; border-radius:12px; background:var(--white); border:1px solid var(--line); }
 .reading-log-item b { font-size:10px; color:var(--green-700); }
