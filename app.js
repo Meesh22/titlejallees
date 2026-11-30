@@ -1,4 +1,4 @@
-/**
+﻿/**
  * ==========================================================================
  * جليس | مساحة الأعضاء
  * تطبيق أعضاء نادي جليس — JavaScript خالص (بدون مكتبات)
@@ -1740,7 +1740,7 @@ function renderMeetingCard() {
     <article class="meeting-card">
       <div class="meeting-poster-wrap">${imageMarkup}</div>
       <div class="meeting-card-content">
-        <div class="meeting-card-kicker"><span class="meeting-pulse"></span> اللقاء القادم في جليس</div>
+        <div class="meeting-card-kicker"><span class="meeting-pulse"></span> اللقاء القادم في جليس <button class="meeting-attendees-icon" type="button" data-action="meeting-attendees" aria-label="المؤكدين حضورهم"><svg class="ic"><use href="#i-users"/></svg><span>${state.rsvp ? '١' : '٠'}</span></button></div>
         <h3>${esc(meeting.title || 'لقاء نادي جليس')}</h3>
         ${meeting.description ? `<p class="meeting-description">${esc(meeting.description)}</p>` : ''}
         <div class="meeting-details-grid">
@@ -2519,6 +2519,7 @@ function authorColorOf(item) {
 }
 
 function weekEntries() {
+  if (!state || !Array.isArray(state.entries)) return [];
   const start = toISO(startOfWeek());
   const end = toISO(addDays(startOfWeek(), 6));
   return state.entries
@@ -7108,7 +7109,7 @@ function openActivityProgramComposer(item, row) {
         items: newItems,
         sortOrder: (row && row.sortOrder) || Date.now()
       });
-      if (!saved) return;
+      if (!saved) { toast('تعذر إضافة البرنامج — تحقق من نشر Apps Script', 'info'); return; }
       toast('أُضيف البرنامج', 'check');
       openClubProgramsSheet();
     });
@@ -7417,7 +7418,6 @@ async function openWeeklyReportSheet() {
           <small>صفحاتك، كتابك، فكرتك… اضغط للإضافة</small>
         </span>
         <span class="weekly-hero-arrow"><svg class="ic"><use href="#i-chevron-left"/></svg></span>
-        <span class="weekly-hero-preview" id="weekly-reading-log"></span>
       </button>
       <button class="weekly-hero-card weekly-rank-card" type="button" data-action="open-week-leaderboard">
         <span class="weekly-hero-icon"><svg class="ic"><use href="#i-users"/></svg></span>
@@ -7449,6 +7449,9 @@ function openReadingLogSheet() {
   const entries = weekEntries();
   openSheet(`
     ${sheetHead('سجل قراءتك', 'سجّل ما قرأت هذا الأسبوع', { back: true })}
+    <div class="sheet-head-actions" style="margin-bottom:8px">
+      <button class="btn btn-sm btn-ghost" type="button" data-action="share-sheet" data-sheet="reading-log">مشاركة رابط الاستبيان</button>
+    </div>
     <form id="reading-log-form" novalidate>
       <div class="field">
         <label for="log-pages">عدد الصفحات المقروءة</label>
@@ -7467,7 +7470,7 @@ function openReadingLogSheet() {
         <textarea class="input" id="log-idea" rows="3" placeholder="نبذة عن الكتاب أو الفكرة"></textarea>
       </div>
       <div class="field">
-        <label for="log-image">صورة الخلاف (اختياري)</label>
+        <label for="log-image">صورة الغلاف (اختياري)</label>
         <input class="input" id="log-image" type="file" accept="image/*">
       </div>
       <p class="muted sm" style="margin-top:8px;line-height:1.9">نرجو منك تكرما نقل ماكتبته إلى مجموعة النادي، لتثرينا معرفيا وتحفزنا على القراءة.</p>
@@ -7518,6 +7521,7 @@ function openReadingLogSheet() {
         date: toISO(now),
         createdAt: now.getTime()
       });
+      try { localStorage.removeItem(ENTRIES_CACHE_KEY); } catch (e) {}
       toast('تم حفظ قراءتك', 'check');
       root.querySelector('#reading-log-form').reset();
       renderLog();
@@ -7585,85 +7589,121 @@ function openSharedSheet(name) {
 }
 
 async function openWeekLeaderboardSheet() {
-  const anchor = await weekAnchor();
-  const weekStarts = [0, -1, -2, -3].map((o) => toISO(startOfWeek(addDays(fromISO(anchor.date), o * 7))));
-  const all = await collectAllMemberEntries();
-  const byMember = new Map();
-  all.forEach((e) => {
-    const key = e.memberId || e.memberName;
-    if (!byMember.has(key)) {
-      byMember.set(key, { name: e.memberName, pages: 0, weeks: [0, 0, 0, 0], days: new Set() });
-    }
-    const m = byMember.get(key);
-    const pages = Number(e.pages || 0);
-    m.pages += pages;
-    if (e.date) m.days.add(String(e.date));
-    const ws = toISO(startOfWeek(fromISO(e.date)));
-    const idx = weekStarts.indexOf(ws);
-    if (idx >= 0) m.weeks[idx] += pages;
-  });
-  const ranked = [...byMember.values()].sort((a, b) => b.weeks[0] - a.weeks[0] || b.pages - a.pages);
-  ranked.forEach((m) => { m.daily = Math.round(m.pages / Math.max(1, m.days.size)); });
-  const members = (approvedMembersCache || []).filter((m) => m && m.name && String(m.role || '').toLowerCase() !== 'friend');
-  const rows = members.map((m) => {
-    const found = ranked.find((r) => normalizeName(r.name) === normalizeName(m.name));
-    return {
-      name: m.name,
-      pages: found ? found.weeks[0] : 0,
-      weeks: found ? found.weeks : [0, 0, 0, 0],
-      total: found ? found.pages : 0,
-      daily: found ? found.daily : 0
-    };
-  }).sort((a, b) => b.pages - a.pages || b.total - a.total);
-  const maxPages = rows.length ? Math.max(...rows.map((r) => r.pages), 1) : 1;
-  const podiumOrder = rows.length >= 2 ? [rows[1], rows[0], rows[2]].filter(Boolean) : rows;
-  const placeOf = (m) => rows.indexOf(m) + 1;
+  const anchor = weekAnchor();
+  const weekNum = (anchor && anchor.number) || 205;
   openSheet(`
-    ${sheetHead('قائمة الاسبوع', `ترتيب الأكثر قراءة هذا الأسبوع · ${toAr(rows.length)} عضو`, { back: true })}
+    ${sheetHead('قائمة الاسبوع', `ترتيب الأكثر قراءة هذا الأسبوع · ٠ عضو`, { back: true })}
     <div class="weekly-board">
       <div class="weekly-board-head">
         <span class="weekly-board-kicker">لوحة المتصدرين</span>
-        <button class="weekly-participants" type="button" data-action="week-participants">المشاركون</button>
+        <button class="weekly-participants" type="button" data-action="week-participants"><svg class="ic"><use href="#i-users"/></svg> المشاركون</button>
         <button class="weekly-share" type="button" data-action="share-sheet" data-sheet="week">مشاركة الرابط</button>
         ${isSupervisor() ? `<button class="weekly-new-week" type="button" data-action="start-new-week">بدء أسبوع جديد</button>` : ''}
-        <div class="weekly-week-number"><strong>${toAr(await clubWeekNumber())}</strong><span>الأسبوع القرائي</span></div>
-        <h3>تقرير قراءة أعضاء نادي جليس</h3>
+        ${isSupervisor() ? `<button class="weekly-new-week" type="button" data-action="reset-week-data" style="inset-inline-end:14px;inset-block-start:82px;background:rgba(227,100,100,.16);border-color:rgba(227,100,100,.5);color:#F3A6A6">صفر البيانات</button>` : ''}
+        <div class="weekly-week-number"><strong>${toAr(weekNum)}</strong><span>الأسبوع القرائي</span></div>
+        <h3>تقرير قراءة أعضاء نادي جليس الاسبوعي</h3>
         <p>يُحدَّث تلقائيًا من سجل قراءات الأعضاء</p>
       </div>
-      <div class="weekly-podium">
-        ${podiumOrder.map((m) => {
-          const place = placeOf(m);
-          return `<div class="weekly-podium-item place-${place}">
-            <span class="weekly-podium-avatar">${esc((m.name || 'ج').trim().charAt(0))}</span>
-            <b>${esc(m.name)}</b>
-            <span class="weekly-podium-pages"><strong>${toAr(m.pages)}</strong> صفحة</span>
-          </div>`;
-        }).join('')}
-      </div>
-      <div class="weekly-rank-title">الترتيب الكامل — تقرير قراءة الأعضاء</div>
-      <div class="weekly-table">
-        <div class="weekly-table-head">
-          <span>م</span><span>الاسم</span><span>هذا الأسبوع</span><span>الأسبوع الماضي</span><span>قبل الماضي</span><span>قبل ٣ أسابيع</span><span>المجموع</span><span>المعدل اليومي</span>
+      <div class="weekly-loading"><p class="deleted-items-loading">جارٍ تحميل الترتيب…</p></div>
+    </div>`, null, { backTo: openWeeklyReportSheet });
+  (async () => {
+    const anchor = await weekAnchor();
+    const weekStarts = [0, -1, -2, -3].map((o) => toISO(startOfWeek(addDays(fromISO(anchor.date), o * 7))));
+    const all = await collectAllMemberEntries();
+    const byMember = new Map();
+    all.forEach((e) => {
+      const key = e.memberId || e.memberName;
+      if (!byMember.has(key)) {
+        byMember.set(key, { name: e.memberName, pages: 0, weeks: [0, 0, 0, 0], days: new Set() });
+      }
+      const m = byMember.get(key);
+      const pages = Number(e.pages || 0);
+      m.pages += pages;
+      if (e.date) m.days.add(String(e.date));
+      const ws = toISO(startOfWeek(fromISO(e.date)));
+      const idx = weekStarts.indexOf(ws);
+      if (idx >= 0) m.weeks[idx] += pages;
+    });
+    const ranked = [...byMember.values()].sort((a, b) => b.weeks[0] - a.weeks[0] || b.pages - a.pages);
+    ranked.forEach((m) => { m.daily = Math.round(m.pages / Math.max(1, m.days.size)); });
+    const members = (approvedMembersCache || []).filter((m) => m && m.name && String(m.role || '').toLowerCase() !== 'friend');
+    const rows = members.map((m) => {
+      const found = ranked.find((r) => normalizeName(r.name) === normalizeName(m.name));
+      return {
+        name: m.name,
+        pages: found ? found.weeks[0] : 0,
+        weeks: found ? found.weeks : [0, 0, 0, 0],
+        total: found ? found.pages : 0,
+        daily: found ? found.daily : 0
+      };
+    }).sort((a, b) => b.pages - a.pages || b.total - a.total);
+    const maxPages = rows.length ? Math.max(...rows.map((r) => r.pages), 1) : 1;
+    const podiumOrder = rows.length >= 2 ? [rows[1], rows[0], rows[2]].filter(Boolean) : rows;
+    const placeOf = (m) => rows.indexOf(m) + 1;
+    const root = document.querySelector('#sheet-root');
+    const board = root && root.querySelector('.weekly-board');
+    if (board) {
+      const loading = board.querySelector('.weekly-loading');
+      if (loading) loading.remove();
+      const sub = root.querySelector('.sheet-head p');
+      if (sub) sub.textContent = `ترتيب الأكثر قراءة هذا الأسبوع · ${toAr(rows.length)} عضو`;
+      const badge = root.querySelector('.weekly-board-head .weekly-week-number strong');
+      if (badge) badge.textContent = toAr(await clubWeekNumber());
+      board.insertAdjacentHTML('beforeend', `
+        <div class="weekly-podium">
+          ${podiumOrder.map((m) => {
+            const place = placeOf(m);
+            return `<div class="weekly-podium-item place-${place}">
+              <span class="weekly-podium-avatar">${esc((m.name || 'ج').trim().charAt(0))}</span>
+              <b>${esc(m.name)}</b>
+              <span class="weekly-podium-pages"><strong>${toAr(m.pages)}</strong> صفحة</span>
+            </div>`;
+          }).join('')}
         </div>
-        ${rows.map((m, i) => `
-          <div class="weekly-table-row${i < 3 ? ' top' : ''}">
-            <span class="weekly-rank-num">${toAr(i + 1)}</span>
-            <span class="weekly-table-name"><i>${esc((m.name || 'ج').trim().charAt(0))}</i>${esc(m.name)}</span>
-            <span class="weekly-table-cell strong">${toAr(m.pages)}</span>
-            <span class="weekly-table-cell">${toAr(m.weeks[1])}</span>
-            <span class="weekly-table-cell">${toAr(m.weeks[2])}</span>
-            <span class="weekly-table-cell">${toAr(m.weeks[3])}</span>
-            <span class="weekly-table-cell">${toAr(m.total)}</span>
-            <span class="weekly-table-cell">${toAr(m.daily)}</span>
-          </div>`).join('') || '<p class="muted sm">لا توجد بيانات</p>'}
-      </div>
-    <div class="weekly-print-wrap">
-      <button class="btn btn-ghost btn-block weekly-print-btn" type="button" data-action="print-weekly-report">طباعة التقرير</button>
-    </div>
-  </div>`, null, { backTo: openWeeklyReportSheet });
+        <div class="weekly-rank-title">الترتيب الكامل — تقرير قراءة الأعضاء</div>
+        <div class="weekly-table">
+          <div class="weekly-table-head">
+            <span>م</span><span>الاسم</span><span>هذا الأسبوع</span><span>الأسبوع الماضي</span><span>قبل الماضي</span><span>قبل ٣ أسابيع</span><span>المجموع</span><span>المعدل اليومي</span>
+          </div>
+          ${rows.map((m, i) => `
+            <div class="weekly-rank-row${i < 3 ? ' top' : ''}">
+              <span class="weekly-rank-num">${toAr(i + 1)}</span>
+              <span class="weekly-table-name"><i>${esc((m.name || 'ج').trim().charAt(0))}</i>${esc(m.name)}</span>
+              <span class="weekly-table-cell strong">${toAr(m.pages)}</span>
+              <span class="weekly-table-cell">${toAr(m.weeks[1])}</span>
+              <span class="weekly-table-cell">${toAr(m.weeks[2])}</span>
+              <span class="weekly-table-cell">${toAr(m.weeks[3])}</span>
+              <span class="weekly-table-cell">${toAr(m.total)}</span>
+              <span class="weekly-table-cell">${toAr(m.daily)}</span>
+            </div>`).join('') || '<p class="muted sm">لا توجد بيانات</p>'}
+        </div>
+        <div class="weekly-print-wrap">
+          <button class="btn btn-ghost btn-block weekly-print-btn" type="button" data-action="print-weekly-report">طباعة التقرير</button>
+        </div>`);
+    }
+  })();
+}
+const ENTRIES_CACHE_KEY = 'jalees-entries-cache-v1';
+const ENTRIES_CACHE_TTL = 60000;
+
+function readEntriesCache() {
+  try {
+    const raw = localStorage.getItem(ENTRIES_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && Array.isArray(parsed.data) && Date.now() - Number(parsed.ts || 0) < ENTRIES_CACHE_TTL) return parsed.data;
+  } catch (e) {}
+  return null;
+}
+
+function writeEntriesCache(data) {
+  try { localStorage.setItem(ENTRIES_CACHE_KEY, JSON.stringify({ ts: Date.now(), data })); } catch (e) {}
 }
 
 async function collectAllMemberEntries() {
+  const cached = readEntriesCache();
+  if (cached && cached.length) return cached;
+  if (cached && cached.length) return cached;
   let out = [];
   try {
     const result = await cloudRequest('getAllEntries');
@@ -7674,7 +7714,7 @@ async function collectAllMemberEntries() {
       }));
     }
   } catch (e) {}
-  if (out.length) return out;
+  if (out.length) { writeEntriesCache(out); return out; }
   try {
     Object.keys(localStorage).forEach((key) => {
       if (!key.startsWith(MEMBER_KEY_PREFIX)) return;
@@ -7692,6 +7732,7 @@ async function collectAllMemberEntries() {
       });
     });
   } catch (e) {}
+  if (out.length) writeEntriesCache(out);
   return out;
 }
 
@@ -8578,11 +8619,6 @@ function openMoreSheet() {
       <button class="more-item" type="button" data-action="book-summaries">
         <span class="more-icon"><svg class="ic"><use href="#i-article"/></svg></span>
         <div class="more-body"><strong>ملخصات الكتب</strong><p>ملخصات الكتب التي كتبها أعضاء النادي</p></div>
-        <svg class="ic chev"><use href="#i-chevron-left"/></svg>
-      </button>
-      <button class="more-item" type="button" data-action="competitions-only">
-        <span class="more-icon"><svg class="ic"><use href="#i-award"/></svg></span>
-        <div class="more-body"><strong>المسابقات القرائية</strong><p>مسابقات النادي — نظام مستقل عن برامج القراءة</p></div>
         <svg class="ic chev"><use href="#i-chevron-left"/></svg>
       </button>
       <button class="more-item" type="button" data-action="club-programs">
@@ -9841,25 +9877,53 @@ async function handleGlobalClick(event) {
       window.print();
       break;
     }
-    case 'week-participants': {
-      const anchor = await weekAnchor();
-      const ws = toISO(startOfWeek(fromISO(anchor.date)));
-      const we = toISO(addDays(fromISO(anchor.date), 6));
-      const entries = collectAllMemberEntries().filter((e) => e.date >= ws && e.date <= we);
-      const byName = new Map();
-      entries.forEach((e) => {
-        const key = e.memberName || e.memberId;
-        if (!byName.has(key)) byName.set(key, { name: key, pages: 0, sessions: 0 });
-        const m = byName.get(key);
-        m.pages += Number(e.pages || 0);
-        m.sessions += 1;
+    case 'reset-week-data': {
+      if (!isSupervisor()) { toast('غير مصرح', 'info'); break; }
+      openConfirm({
+        title: 'صفر البيانات',
+        text: 'سيتم حذف جميع سجلات القراءة (أسبوعيًا وشهريًا) وإعادة رقم الأسبوع إلى ٢٠٥. لا يمكن التراجع.',
+        confirmLabel: 'نعم، صفر البيانات',
+        danger: true,
+        onConfirm: async () => {
+          await cloudRequest('deleteAllEntries', { by: (currentMember && currentMember.name) || 'مشرف' });
+          await cloudRequest('resetWeekState', { date: toISO(startOfWeek()), number: 205, by: (currentMember && currentMember.name) || 'مشرف' });
+          if (state) { state.entries = []; saveState(); }
+          try { localStorage.removeItem(ENTRIES_CACHE_KEY); localStorage.removeItem(WEEK_ANCHOR_KEY); } catch (e) {}
+          toast('تم صفر البيانات وإعادة الأسبوع إلى ٢٠٥', 'check');
+          closeSheet();
+          setTimeout(() => openWeekLeaderboardSheet(), 340);
+        }
       });
-      const list = [...byName.values()].sort((a, b) => b.pages - a.pages);
+      break;
+    }
+    case 'week-participants': {
       openSheet(`
-        ${sheetHead('مشاركو هذا الأسبوع', `جاهزون لترحيل بياناتهم إلى الأسبوع الجديد · ${toAr(list.length)} مشارك`, { back: true })}
-        <div class="reading-list-books">
-          ${list.length ? list.map((m) => `<span class="reading-list-book"><b>${esc(m.name)}</b><small>${toAr(m.pages)} صفحة · ${toAr(m.sessions)} تسجيل</small></span>`).join('') : '<span class="reading-list-book"><b>لا يوجد مشاركون بعد هذا الأسبوع</b></span>'}
-        </div>`, null, { backTo: openWeekLeaderboardSheet });
+        ${sheetHead('مشاركو هذا الأسبوع', 'جاهزون لترحيل بياناتهم إلى الأسبوع الجديد', { back: true })}
+        <div class="reading-list-books"><p class="deleted-items-loading">جارٍ التحميل…</p></div>`, null, { backTo: openWeekLeaderboardSheet });
+      (async () => {
+        const anchor = await weekAnchor();
+        const ws = toISO(startOfWeek(fromISO(anchor.date)));
+        const we = toISO(addDays(fromISO(anchor.date), 6));
+        const entries = (await collectAllMemberEntries()).filter((e) => e.date >= ws && e.date <= we);
+        const byName = new Map();
+        entries.forEach((e) => {
+          const key = e.memberName || e.memberId;
+          if (!byName.has(key)) byName.set(key, { name: key, pages: 0, sessions: 0 });
+          const m = byName.get(key);
+          m.pages += Number(e.pages || 0);
+          m.sessions += 1;
+        });
+        const list = [...byName.values()].sort((a, b) => b.pages - a.pages);
+        const root = document.querySelector('#sheet-root');
+        const box = root && root.querySelector('.reading-list-books');
+        if (box) {
+          box.innerHTML = (list.length ? list.map((m) => `<span class="reading-list-book"><b>${esc(m.name)}</b><small>${toAr(m.pages)} صفحة · ${toAr(m.sessions)} تسجيل</small></span>`).join('') : '<span class="reading-list-book"><b>لا يوجد مشاركون بعد هذا الأسبوع</b></span>');
+          const title = root.querySelector('.sheet-head h2');
+          if (title) title.textContent = 'مشاركو هذا الأسبوع';
+          const sub = root.querySelector('.sheet-head p');
+          if (sub) sub.textContent = `جاهزون لترحيل بياناتهم إلى الأسبوع الجديد · ${toAr(list.length)} مشارك`;
+        }
+      })();
       break;
     }
     case 'share-sheet': {
@@ -10380,6 +10444,15 @@ async function handleGlobalClick(event) {
       saveState();
       renderMeetingCard();
       toast(state.rsvp ? 'تم تسجيل حضورك' : 'تم إلغاء الحضور', 'check');
+      break;
+    }
+    case 'meeting-attendees': {
+      openSheet(`
+        ${sheetHead('المؤكدين حضورهم', 'لقاء جليس القادم', { back: true })}
+        <div class="member-profile-stats">
+          <div><strong>${toAr(state.rsvp ? 1 : 0)}</strong><span>مؤكد حضور</span></div>
+        </div>
+        ${state.rsvp ? `<p class="muted sm" style="margin-top:8px">${esc((currentMember && currentMember.name) || 'أنت')} — حضورك مسجّل.</p>` : `<p class="muted sm" style="margin-top:8px">لم يسجّل أحد حضوره بعد.</p>`}` , null, { backTo: () => {} });
       break;
     }
     case 'meeting-calendar': {

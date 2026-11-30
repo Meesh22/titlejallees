@@ -3357,8 +3357,9 @@ textarea::placeholder { color: #A9B1AC; }
 .weekly-board-kicker { display:block; width:max-content; margin:0 auto; text-align:center; font-size:8.5px; font-weight:800; letter-spacing:.4px; color:#E3C393; border:1px solid rgba(227,195,147,.4); background:rgba(227,195,147,.12); padding:4px 10px; border-radius:999px; }
 .weekly-share { position:absolute; z-index:2; inset-inline-start:14px; inset-block-start:14px; padding:6px 11px; border-radius:999px; border:1px solid rgba(227,195,147,.5); background:rgba(227,195,147,.14); color:#E3C393; font-size:8.5px; font-weight:800; font-family:inherit; cursor:pointer; }
 .weekly-share:hover { background:rgba(227,195,147,.24); }
-.weekly-participants { position:absolute; z-index:2; inset-inline-end:14px; inset-block-start:14px; padding:6px 11px; border-radius:999px; border:1px solid rgba(227,195,147,.5); background:rgba(227,195,147,.14); color:#E3C393; font-size:8.5px; font-weight:800; font-family:inherit; cursor:pointer; }
-.weekly-participants:hover { background:rgba(227,195,147,.24); }
+.weekly-participants { position:absolute; z-index:2; inset-inline-end:14px; inset-block-start:14px; display:inline-flex; align-items:center; gap:5px; padding:6px 12px; border-radius:999px; border:1px solid rgba(227,195,147,.55); background:rgba(227,195,147,.16); color:#E3C393; font-size:9px; font-weight:800; font-family:inherit; cursor:pointer; }
+.weekly-participants .ic { width:14px; height:14px; }
+.weekly-participants:hover { background:rgba(227,195,147,.28); }
 .weekly-new-week { position:absolute; z-index:2; inset-inline-end:14px; inset-block-start:48px; padding:6px 11px; border-radius:999px; border:1px solid rgba(227,195,147,.5); background:rgba(227,195,147,.14); color:#E3C393; font-size:8.5px; font-weight:800; font-family:inherit; cursor:pointer; }
 .weekly-new-week:hover { background:rgba(227,195,147,.24); }
 .weekly-week-number { position:relative; z-index:1; display:grid; justify-items:center; gap:2px; margin:10px 0 6px; }

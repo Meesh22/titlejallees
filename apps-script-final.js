@@ -1094,7 +1094,7 @@ const ADMIN_API_ACTIONS = new Set([
   'deleteRecordedMeeting', 'saveActivity', 'getJoinRequests',
   'deleteSelectionImage', 'shareSelectionFolder', 'getSelectionFolders', 'setSelectionFolder',
   'moveSelectionImage', 'moveAllSelectionImages', 'deleteAllSelectionQuotes', 'deleteAllReadingTips',
-  'saveSelectionImagesToDrive', 'uploadImagesToDrive'
+  'saveSelectionImagesToDrive', 'uploadImagesToDrive', 'deleteAllEntries', 'resetWeekState'
 ]);
 const CONSULTANT_API_ACTIONS = new Set(['answerConsultation']);
 const MEMBER_BOUND_ACTIONS = new Set([
@@ -3012,6 +3012,21 @@ function doPost(e) {
       }));
       list.sort((a, b) => a.ts - b.ts);
       return output({ success: true, data: list });
+    }
+
+    if (action === 'deleteAllEntries') {
+      const sheet = getEntriesSheet(ss);
+      const lastRow = sheet.getLastRow();
+      let removed = 0;
+      for (let row = lastRow; row >= 2; row--) { sheet.deleteRow(row); removed++; }
+      return output({ success: true, removed: removed, message: 'تم صفر بيانات القراءة' });
+    }
+
+    if (action === 'resetWeekState') {
+      PropertiesService.getScriptProperties().setProperty('JALEES_WEEK_STATE', JSON.stringify({
+        date: String(data.date || toISO(startOfWeek())), number: Number(data.number) || 205, by: String(data.by || '')
+      }));
+      return output({ success: true, message: 'تم إعادة تعيين الأسبوع' });
     }
 
     if (action === 'saveArticleComment') {
