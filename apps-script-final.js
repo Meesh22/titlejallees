@@ -628,10 +628,17 @@ function repairTrash(ss) {
 }
 
 /* ---- ملخصات الأعضاء للكتب التي قرؤوها ---- */
+function getArticleCommentsSheet(ss) {
+  return getDataSheet(ss, 'Article Comments', ['id', 'articleId', 'memberName', 'text', 'ts']);
+}
+
 function getBookSummariesSheet(ss) {
-  return getDataSheet(ss, BOOK_SUMMARIES_SHEET, [
-    'id', 'memberId', 'memberName', 'bookTitle', 'bookAuthor', 'summary', 'createdAt', 'deletedAt', 'deletedBy'
+  const sheet = getDataSheet(ss, BOOK_SUMMARIES_SHEET, [
+    'id', 'memberId', 'memberName', 'bookTitle', 'bookAuthor', 'summary', 'createdAt', 'deletedAt', 'deletedBy', 'pdfUrl'
   ]);
+  if (sheet.getMaxColumns() < 10) sheet.insertColumnsAfter(sheet.getMaxColumns(), 10 - sheet.getMaxColumns());
+  if (!sheet.getRange(1, 10).getValue()) sheet.getRange(1, 10).setValue('pdfUrl');
+  return sheet;
 }
 
 /* ---- اقتباسات اختارها المشرف لتظهر في «مختارات النادي» ---- */
@@ -1065,7 +1072,7 @@ const PUBLIC_API_ACTIONS = new Set([
   'getMeetings', 'getRecordedMeetings', 'getBookRatings', 'getActivities',
   'getCompetitions', 'getSelectionQuotes', 'getReadingTips', 'getReadingLists',
   'getBookSummaries', 'getWeeklyReport', 'getWeeklyReports', 'getApprovedMembers',
-  'getMemberProfile', 'saveJoinRequest', 'requestRegistrationCode',
+  'getMemberProfile', 'getAllEntries', 'getWeekState', 'getArticleComments', 'saveJoinRequest', 'requestRegistrationCode',
   'verifyRegistrationCode', 'loginMember', 'requestPasswordReset', 'resetPassword',
   'joinCompetition', 'leaveCompetition', 'getLikes', 'getSelectionImages', 'seedClubBooks'
 ]);
@@ -1083,7 +1090,7 @@ const ADMIN_API_ACTIONS = new Set([
   'getMailStatus', 'getDeletedItems', 'trashAudit', 'deleteActivity', 'updateClubBook',
   'deleteClubBook', 'addLibraryCategory', 'renameLibraryCategory',
   'deleteLibraryCategory', 'restoreLibraryCategory', 'saveReadingList',
-  'deleteReadingList', 'deleteReadingItems', 'saveMeeting', 'deleteMeeting', 'saveRecordedMeeting',
+  'deleteReadingList', 'deleteReadingItems', 'saveWeekState', 'saveMeeting', 'deleteMeeting', 'saveRecordedMeeting',
   'deleteRecordedMeeting', 'saveActivity', 'getJoinRequests',
   'deleteSelectionImage', 'shareSelectionFolder', 'getSelectionFolders', 'setSelectionFolder',
   'moveSelectionImage', 'moveAllSelectionImages', 'deleteAllSelectionQuotes', 'deleteAllReadingTips',
@@ -1094,7 +1101,7 @@ const MEMBER_BOUND_ACTIONS = new Set([
   'getProfile', 'saveProfile', 'getEntries', 'saveEntry', 'getMyBooks', 'saveMyBook',
   'deleteMyBook', 'getPersonalBooks', 'savePersonalBook', 'deletePersonalBook',
   'getLikes', 'toggleLike', 'saveArticle', 'saveBookRating', 'submitConsultation',
-  'setMemberPhoto', 'getNotifications', 'markNotificationsRead', 'uploadFile',
+  'setMemberPhoto', 'getNotifications', 'markNotificationsRead', 'uploadFile', 'saveArticleComment',
   'saveBookSummary', 'deleteBookSummary', 'deleteConsultationAnswer', 'deleteArticle', 'deleteQuote',
   'saveClubBook', 'saveQuote', 'addQuote', 'saveSharedQuote', 'logoutMember'
 ]);
@@ -2992,6 +2999,35 @@ function doPost(e) {
       return output({ success: true, message: 'تم حفظ سجل القراءة' });
     }
 
+    if (action === 'getArticleComments') {
+      const articleId = String(data.articleId || '');
+      if (!articleId) return output({ success: true, data: [] });
+      const sheet = getArticleCommentsSheet(ss);
+      const lastRow = sheet.getLastRow();
+      if (lastRow < 2) return output({ success: true, data: [] });
+      const rows = sheet.getRange(2, 1, lastRow - 1, 5).getValues();
+      const list = rows.filter((row) => String(row[1] || '') === articleId).map((row) => ({
+        id: String(row[0] || ''), articleId: String(row[1] || ''), memberName: String(row[2] || ''),
+        text: String(row[3] || ''), ts: Number(row[4]) || 0
+      }));
+      list.sort((a, b) => a.ts - b.ts);
+      return output({ success: true, data: list });
+    }
+
+    if (action === 'saveArticleComment') {
+      const sheet = getArticleCommentsSheet(ss);
+      const commentId = String(data.id || `c-${Date.now()}`);
+      sheet.appendRow([commentId, String(data.articleId || ''), String(data.memberName || ''), String(data.text || ''), data.ts || Date.now()]);
+      return output({ success: true, id: commentId });
+    }
+
+    if (action === 'saveWeekState') {
+      PropertiesService.getScriptProperties().setProperty('JALEES_WEEK_STATE', JSON.stringify({
+        date: String(data.date || ''), number: Number(data.number) || 205, by: String(data.by || '')
+      }));
+      return output({ success: true, message: 'تم حفظ حالة الأسبوع' });
+    }
+
     if (action === 'saveMyBook') {
       const sheet = getMyBooksSheet(ss);
       const memberId = String(data.memberId || '').trim();
@@ -3051,7 +3087,8 @@ function doPost(e) {
       const summaryId = String(data.id || `sum-${Date.now()}`);
       sheet.appendRow([
         summaryId, memberId, safeSheetValue(data.memberName || ''), safeSheetValue(data.bookTitle || ''),
-        safeSheetValue(data.bookAuthor || ''), safeSheetValue(data.summary || ''), data.createdAt || Date.now(), '', ''
+        safeSheetValue(data.bookAuthor || ''), safeSheetValue(data.summary || ''), data.createdAt || Date.now(), '', '',
+        data.pdfUrl ? storePdf(data.pdfUrl, 'summary') : ''
       ]);
       notifySupervisors(
         ss, 'summary',
@@ -4896,6 +4933,41 @@ function doGet(e) {
       return output({ success: true, data: entries });
     }
 
+    if (action === 'getAllEntries') {
+      const sheet = getEntriesSheet(ss);
+      const lastRow = sheet.getLastRow();
+      if (lastRow < 2) return output({ success: true, data: [] });
+      const rows = sheet.getRange(2, 1, lastRow - 1, 9).getValues();
+      const entries = rows.filter((row) => row[0]).map((row) => ({
+        id: String(row[0] || ''), memberId: String(row[1] || ''), memberName: String(row[2] || ''),
+        bookId: row[3] || '', bookTitle: String(row[4] || ''), pages: Number(row[5]) || 0,
+        date: row[6] || '', ts: Number(row[7]) || 0
+      }));
+      return output({ success: true, data: entries });
+    }
+
+    if (action === 'getWeekState') {
+      const props = PropertiesService.getScriptProperties();
+      let state = null;
+      try { state = JSON.parse(props.getProperty('JALEES_WEEK_STATE') || 'null'); } catch (error) { state = null; }
+      return output({ success: true, state: state || { date: '', number: 0 }, weekNumber: (state && state.number) || 205 });
+    }
+
+    if (action === 'getArticleComments') {
+      const articleId = String(e && e.parameter ? e.parameter.articleId || '' : '');
+      if (!articleId) return output({ success: true, data: [] });
+      const sheet = getArticleCommentsSheet(ss);
+      const lastRow = sheet.getLastRow();
+      if (lastRow < 2) return output({ success: true, data: [] });
+      const rows = sheet.getRange(2, 1, lastRow - 1, 5).getValues();
+      const list = rows.filter((row) => String(row[1] || '') === articleId).map((row) => ({
+        id: String(row[0] || ''), articleId: String(row[1] || ''), memberName: String(row[2] || ''),
+        text: String(row[3] || ''), ts: Number(row[4]) || 0
+      }));
+      list.sort((a, b) => a.ts - b.ts);
+      return output({ success: true, data: list });
+    }
+
     if (action === 'getMyBooks') {
       const memberId = String(e && e.parameter ? e.parameter.memberId || '' : '').trim();
       const sheet = getMyBooksSheet(ss);
@@ -4936,11 +5008,11 @@ function doGet(e) {
       const sheet = getBookSummariesSheet(ss);
       const lastRow = sheet.getLastRow();
       if (lastRow < 2) return output({ success: true, data: [] });
-      const rows = sheet.getRange(2, 1, lastRow - 1, 9).getValues();
+      const rows = sheet.getRange(2, 1, lastRow - 1, 10).getValues();
       const summaries = rows.filter(row => row[0] && !row[7]).map(row => ({
         id: String(row[0] || ''), memberId: String(row[1] || ''), memberName: String(row[2] || ''),
         bookTitle: String(row[3] || ''), bookAuthor: String(row[4] || ''),
-        summary: String(row[5] || ''), createdAt: row[6]
+        summary: String(row[5] || ''), createdAt: row[6], pdfUrl: String(row[9] || '')
       }));
       summaries.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
       return output({ success: true, data: summaries });

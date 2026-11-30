@@ -59,6 +59,8 @@ const LEGACY_KEY = 'jalees-members-v1';
 const CLUB_GOAL = 12000;
 const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbykj8VcIZXP6ljg-W0O0qeP1OHVhO7Y_jp9ReJy0i8KswPrQCDHAgtixCfCGz_6a6n-iA/exec';
 const CLUB_BOOKS_URL = 'https://script.google.com/macros/s/AKfycbykj8VcIZXP6ljg-W0O0qeP1OHVhO7Y_jp9ReJy0i8KswPrQCDHAgtixCfCGz_6a6n-iA/exec';
+// رابط الانضمام للبرامج — سيُستبدل برابط المجموعة المخصص عند توفّره.
+const PROGRAM_WHATSAPP_URL = 'https://wa.me/966545946169';
 const QUOTES_SHEET_URL = CLUB_BOOKS_URL;
 // Authentication and member moderation belong to the main member backend,
 // not the legacy club-books endpoint.
@@ -77,6 +79,7 @@ const MAIN_API_ACTIONS = new Set([
   'getBookSummaries', 'saveBookSummary', 'deleteBookSummary',
   'getReadingLists', 'saveReadingList', 'deleteReadingList',
   'getSelectionQuotes', 'toggleSelectionQuote', 'deleteAllSelectionQuotes', 'deleteAllReadingTips', 'saveSelectionWindow',
+  'getAllEntries', 'getWeekState', 'saveWeekState', 'getArticleComments', 'saveArticleComment',
   'saveSelectionImagesToDrive', 'uploadImagesToDrive',
   'getWeeklyReports', 'saveWeeklyReport', 'deleteWeeklyReport', 'deleteAllWeeklyReports',
   'describeSpreadsheet', 'organizeSheets', 'dedupeClubBooks', 'getLikes', 'toggleLike',
@@ -1059,6 +1062,7 @@ async function toggleCloudLike(type, id) {
   renderQuotes();
   renderArticles();
   renderHome();
+  syncReaderLikeButton(sid);
 
   const result = await cloudRequest('toggleLike', {
     type: type === 'article' ? 'article' : 'quote',
@@ -1079,6 +1083,7 @@ async function toggleCloudLike(type, id) {
     renderQuotes();
     renderArticles();
     renderHome();
+    syncReaderLikeButton(sid);
     toast(cleanServerError(result, 'تعذر حفظ الإعجاب'), 'info');
     return;
   }
@@ -1094,6 +1099,17 @@ async function toggleCloudLike(type, id) {
   renderQuotes();
   renderArticles();
   renderHome();
+  syncReaderLikeButton(sid);
+}
+
+function syncReaderLikeButton(articleId) {
+  const btn = document.querySelector(`.article-reader [data-action="like-article"][data-id="${CSS.escape(String(articleId))}"]`);
+  if (!btn) return;
+  const liked = (state.likedArticles || []).includes(String(articleId));
+  const count = Number((state.likeCounts && state.likeCounts.articles && state.likeCounts.articles[String(articleId)]) || 0);
+  btn.classList.toggle('liked', liked);
+  btn.setAttribute('aria-pressed', liked ? 'true' : 'false');
+  btn.innerHTML = `<svg class="ic"><use href="#i-heart"/></svg> ${liked ? 'أعجبت' : 'إعجاب'} ${count ? '(' + toAr(count) + ')' : ''}`;
 }
 
 /* ---- رفع ملف (PDF) إلى Drive عبر الخادم ---- */
@@ -1734,6 +1750,8 @@ function renderMeetingCard() {
         </div>
         <div class="meeting-card-actions">
           <button class="btn btn-sm btn-primary" type="button" data-action="meeting" data-id="${esc(meeting.id)}">تفاصيل اللقاء</button>
+          <button class="btn btn-sm ${state.rsvp ? 'btn-gold' : 'btn-ghost'}" type="button" data-action="meeting-rsvp">${state.rsvp ? 'حضورك مسجّل ✓' : 'سجل حضورك'}</button>
+          <button class="btn btn-sm btn-ghost" type="button" data-action="meeting-calendar"><svg class="ic"><use href="#i-calendar"/></svg> أضف إلى التقويم</button>
           ${isSupervisor() ? `<button class="btn btn-sm btn-meeting-add" type="button" data-action="add-meeting"><svg class="ic"><use href="#i-plus"/></svg> إضافة لقاء</button>` : ''}
         </div>
       </div>
@@ -2824,8 +2842,19 @@ function renderHome() { if (!state) return;
 
   renderHomeConsultations();
   loadHomeConsultations();
+  renderHomeStats();
 
   updateHeaderAvatar();
+}
+
+function renderHomeStats() {
+  const set = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = toAr(value); };
+  set('stat-quotes', getLocalSharedQuotes().length);
+  set('stat-articles', (state && Array.isArray(state.articles) ? state.articles : []).length);
+  set('stat-books', (state && Array.isArray(state.clubBooks) ? state.clubBooks : []).length + BOOKS.length);
+  const members = (approvedMembersCache || []).filter((m) => m && m.name);
+  set('stat-members', members.filter((m) => String(m.memberType || '').toLowerCase() !== 'friend').length);
+  set('stat-friends', members.filter((m) => String(m.memberType || '').toLowerCase() === 'friend').length);
 }
 
 /* ---- لوحة المستشار: أحدث الاستشارات التي لم يُجب عليها أحد ---- */
@@ -4063,17 +4092,13 @@ function renderArticles() {
       <article class="article-row" data-action="open-article" data-id="${article.id}">
         <div class="ar-topline">
           <span class="chip chip-soft">${esc(article.category)}</span>
-          <span class="ar-reading-time"><svg class="ic"><use href="#i-clock"/></svg>${toAr(article.read || 3)} دقائق</span>
-          <span class="ar-font-controls" role="group" aria-label="حجم خط هذا المقال">
-            <button type="button" class="font-size-btn" data-font-article="${esc(article.id)}" data-font-step="-1" aria-label="تصغير خط هذا المقال">أ−</button>
-            <button type="button" class="font-size-btn" data-font-article="${esc(article.id)}" data-font-step="1" aria-label="تكبير خط هذا المقال">أ+</button>
-          </span>
         </div>
         <h3 class="ar-title">${esc(article.title)}</h3>
         <p class="ar-excerpt"${excerptStyle}>${esc(article.excerpt || article.body || '')}</p>
         <div class="ar-bottomline">
           <div class="ar-meta"><button class="ar-author" type="button" data-action="open-member-profile" data-name="${esc(authorNameOf(article))}">${esc(authorNameOf(article))}</button><span>·</span><span>${esc(articleDateLabel(article))}</span></div>
           <div class="ar-actions">
+            <button class="ar-comment-btn" type="button" data-action="open-article-comments" data-id="${article.id}">تعليق على المقال</button>
             <button class="ar-save ar-like${liked ? ' liked' : ''}" type="button" data-action="like-article" data-id="${article.id}" aria-label="إعجاب بالمقال" aria-pressed="${liked ? 'true' : 'false'}">
               <svg class="ic"><use href="#i-heart"/></svg><span class="like-count">${toAr(likes)}</span>
             </button>
@@ -5233,10 +5258,19 @@ async function openSharedArticlePage(articleId) {  if (!articleId) return;
   openArticleSheet(article.id);
 }
 
-function openArticleSheet(id) {
+async function openArticleSheet(id) {
   const article = state.articles.find((item) => item.id === id);
   if (!article) return;
+  try {
+    const result = await cloudRequest('getArticleComments', { articleId: id }, currentMember && currentMember.id);
+    if (result && result.success === true && Array.isArray(result.data)) {
+      if (!state.articleComments) state.articleComments = {};
+      state.articleComments[id] = result.data.map((c) => ({ name: c.memberName, text: c.text, ts: c.ts }));
+    }
+  } catch (e) {}
   const saved = state.savedArticles.includes(article.id);
+  const liked = (state.likedArticles || []).includes(String(article.id));
+  const likeCount = Number((state.likeCounts && state.likeCounts.articles && state.likeCounts.articles[String(article.id)]) || 0);
   const body = article.body.split(/\n{2,}/).map((paragraph) => `<p>${esc(paragraph).replace(/\n/g, '<br>')}</p>`).join('');
   const readerSize = clamp(Number((state.articleFontSizes || {})[article.id] || state.articleReadFontSize || 16), 12, 30);
 
@@ -5275,6 +5309,9 @@ function openArticleSheet(id) {
       </div>
       <div class="reader-body" data-reader-article="${esc(article.id)}" style="--reader-font:${readerSize}px">${body}</div>
       <div class="reader-actions">
+        <button class="btn btn-ghost btn-sm${liked ? ' liked' : ''}" type="button" data-action="like-article" data-id="${article.id}" aria-pressed="${liked ? 'true' : 'false'}">
+          <svg class="ic"><use href="#i-heart"/></svg> ${liked ? 'أعجبت' : 'إعجاب'} ${likeCount ? `(${toAr(likeCount)})` : ''}
+        </button>
         <button class="btn btn-ghost btn-sm" type="button" data-action="save-article" data-id="${article.id}">
           <svg class="ic"><use href="#i-bookmark"/></svg> ${saved ? 'محفوظ' : 'حفظ المقال'}
         </button>
@@ -5282,7 +5319,47 @@ function openArticleSheet(id) {
           <svg class="ic"><use href="#i-share"/></svg> مشاركة
         </button>
       </div>
-  </div>`, null, { fullscreen: true });
+      <div class="article-comments">
+        <h4>التعليقات <span id="article-comments-count">${toAr((state.articleComments && state.articleComments[article.id] || []).length)}</span></h4>
+        <div id="article-comments-list" class="article-comments-list"></div>
+        <form id="article-comment-form" class="article-comment-form">
+          <textarea class="input" id="article-comment-text" rows="2" maxlength="500" placeholder="اكتب تعليقك على المقال…"></textarea>
+          <button class="btn btn-gold btn-sm" type="submit">إرسال التعليق</button>
+        </form>
+      </div>
+  </div>`, (root) => {
+    const list = root.querySelector('#article-comments-list');
+    const countEl = root.querySelector('#article-comments-count');
+    const renderComments = () => {
+      const comments = (state.articleComments && state.articleComments[article.id]) || [];
+      if (countEl) countEl.textContent = toAr(comments.length);
+      if (!list) return;
+      if (!comments.length) { list.innerHTML = '<p class="muted sm">لا توجد تعليقات بعد. كن أول من يعلّق.</p>'; return; }
+      list.innerHTML = comments.map((c) => `
+        <div class="article-comment">
+          <b>${esc(c.name || 'عضو جليس')}</b>
+          <p>${esc(c.text || '')}</p>
+          <small>${esc(articleDateLabel({ createdAt: c.ts }, { withTime: true }))}</small>
+        </div>`).join('');
+    };
+    renderComments();
+    const form = root.querySelector('#article-comment-form');
+    if (form) form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!currentMember || currentMember.id === 'guest') { showGate('login'); return; }
+      const text = root.querySelector('#article-comment-text').value.trim();
+      if (!text) return;
+      const ts = Date.now();
+      if (!state.articleComments) state.articleComments = {};
+      if (!state.articleComments[article.id]) state.articleComments[article.id] = [];
+      state.articleComments[article.id].push({ name: currentMember.name, text, ts });
+      saveState();
+      await cloudRequest('saveArticleComment', { articleId: article.id, memberName: currentMember.name, text, ts });
+      root.querySelector('#article-comment-text').value = '';
+      renderComments();
+      toast('تم إضافة تعليقك', 'check');
+    });
+  }, { fullscreen: true });
 }
 
 function openArticleComposer() {
@@ -6632,6 +6709,22 @@ async function renderClubActivitiesSheet(root) {
   if (addGroup) addGroup.addEventListener('click', () => openGroupEditor(null));
 }
 
+function activityIconFor(index) {
+  const icons = ['i-book', 'i-article', 'i-quote', 'i-calendar', 'i-users', 'i-award', 'i-pin', 'i-clock'];
+  return icons[index % icons.length];
+}
+
+function parseActivityItem(line) {
+  const text = String(line || '');
+  if (text.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && parsed.title) return { title: parsed.title, details: parsed.details || '', image: parsed.image || '', whatsapp: parsed.whatsapp || '' };
+    } catch (e) { /* تجاهل */ }
+  }
+  return { title: text.split(/[—:：-]/)[0].trim().slice(0, 80) || 'برنامج', details: text, image: '', whatsapp: '' };
+}
+
 function openActivityDetails(item, row) {
   const title = (row && row.title) || item.title;
   const details = (row && row.details) || item.details || '';
@@ -6642,8 +6735,21 @@ function openActivityDetails(item, row) {
     <div class="activity-detail">
       ${details ? `<p class="activity-detail-text">${esc(details)}</p>` : ''}
       ${list.length ? `
-        <h4 class="activity-detail-title">يضم هذا النشاط</h4>
-        <ul class="activity-detail-list">${list.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>` : ''}
+        <h4 class="activity-detail-title">برامج هذا النشاط — اضغط الأيقونة لعرض التفاصيل</h4>
+        <div class="activity-icon-grid">
+          ${list.map((line, index) => {
+            const program = parseActivityItem(line);
+            const name = program.title || `برنامج ${toAr(index + 1)}`;
+            return `<div class="activity-icon-wrap">
+              <button class="activity-icon-card" type="button" data-action="open-activity-program" data-index="${index}">
+                <span class="activity-icon-badge">${program.image ? `<img src="${esc(imageThumb(program.image, 420))}" alt="">` : `<svg class="ic"><use href="#${activityIconFor(index)}"/></svg>`}</span>
+                <strong>${esc(name)}</strong>
+                <small>اضغط للتفاصيل</small>
+              </button>
+              <a class="activity-join-link" href="${esc(program.whatsapp || PROGRAM_WHATSAPP_URL)}" target="_blank" rel="noopener noreferrer">انضم إلى البرنامج</a>
+            </div>`;
+          }).join('')}
+        </div>` : ''}
       ${isSupervisor() ? `<button class="btn btn-gold btn-block" type="button" id="activity-edit"><svg class="ic"><use href="#i-edit"/></svg> تعديل التعريف والأنشطة</button>` : ''}
       ${isSupervisor() ? `<button class="btn btn-sm btn-ghost btn-block" type="button" id="activity-add-program"><svg class="ic"><use href="#i-plus"/></svg> إضافة برنامج/كتاب للقراءة</button>` : ''}
       ${isCompetitions ? `
@@ -6708,39 +6814,68 @@ function setGuestCompetitorName(name) {
 function competitionCardHTML(comp) {
   const status = String(comp.status || 'upcoming');
   const label = competitionStatusLabel(status);
-  const range = competitionRangeLabel(comp);
-  const isGuest = !currentMember || currentMember.id === 'guest';
-  const participantId = isGuest ? guestCompetitorId() : (currentMember ? currentMember.id : '');
-  const joined = participantId && (comp.participants || []).some((p) => p && String(p.memberId) === participantId);
-  const count = Number(comp.participantsCount || (comp.participants ? comp.participants.length : 0)) || 0;
-  const canJoin = true; // members + guests can subscribe
   return `
-    <article class="competition-card" data-comp-id="${esc(comp.id)}">
-      ${comp.image ? `<img class="competition-image" src="${esc(comp.image)}" alt="${esc(comp.title)}" loading="lazy" decoding="async">` : ''}
-      <div class="competition-body">
-        <div class="competition-top">
-          <span class="competition-status ${competitionStatusClass(status)}">${esc(label)}</span>
-          ${range ? `<span class="competition-range" dir="rtl">${esc(range)}</span>` : ''}
-        </div>
-        <h5 class="competition-title">${esc(comp.title)}</h5>
-        ${comp.description ? `<p class="competition-desc">${esc(comp.description)}</p>` : ''}
-        ${comp.details ? `<p class="competition-details">${esc(comp.details)}</p>` : ''}
-        ${comp.prize ? `<div class="competition-prize"><svg class="ic"><use href="#i-sparkles"/></svg><span>الجائزة: ${esc(comp.prize)}</span></div>` : ''}
-        <div class="competition-foot">
-          <span class="competition-count">المتسابقون: ${toAr(count)}</span>
-          ${isSupervisor() ? `<span class="competition-tools">
-            <button class="icon-btn" type="button" data-comp-edit="${esc(comp.id)}" aria-label="تعديل المسابقة"><svg class="ic"><use href="#i-edit"/></svg></button>
-            <button class="icon-btn danger" type="button" data-comp-delete="${esc(comp.id)}" aria-label="حذف المسابقة"><svg class="ic"><use href="#i-trash"/></svg></button>
-          </span>` : ''}
-        </div>
-        ${status === 'finished'
-          ? '<div class="competition-ended">انتهت هذه المسابقة — شاركتم في فرحة ختامها</div>'
-          : canJoin
-            ? `<button type="button" class="btn btn-block competition-join${joined ? ' is-joined' : ' btn-gold'}" data-comp-toggle="${esc(comp.id)}" data-joined="${joined ? '1' : '0'}">${joined ? 'أنت مشارك — إلغاء الاشتراك' : 'اشترك في المسابقة'}</button>`
-            : '<div class="competition-ended">سجل دخولك لتشارك</div>'}
-        <button type="button" class="btn btn-sm btn-ghost competition-share" data-comp-share="${esc(comp.id)}" aria-label="مشاركة المسابقة"><svg class="ic"><use href="#i-share"/></svg> مشاركة</button>'}
-      </div>
-    </article>`;
+    <div class="competition-icon-wrap">
+      <button class="competition-icon-card" type="button" data-action="open-competition-detail" data-id="${esc(comp.id)}">
+        <span class="competition-icon-media">
+          ${comp.image ? `<img src="${esc(imageThumb(comp.image, 520))}" alt="${esc(comp.title)}" loading="lazy" decoding="async">` : '<svg class="ic"><use href="#i-sparkles"/></svg>'}
+        </span>
+        <strong>${esc(comp.title)}</strong>
+        <small class="competition-status ${competitionStatusClass(status)}">${esc(label)}</small>
+      </button>
+      ${status === 'started' ? `<button class="competition-join-link" type="button" data-action="open-competition-join" data-id="${esc(comp.id)}">شارك في المسابقة</button>` : ''}
+    </div>`;
+}
+
+function openCompetitionDetail(id) {
+  const comp = (competitionsCache || []).find((item) => String(item.id) === String(id));
+  if (!comp) return;
+  const status = String(comp.status || 'upcoming');
+  const range = competitionRangeLabel(comp);
+  openSheet(`
+    ${sheetHead(comp.title || 'مسابقة', competitionStatusLabel(status), { back: true })}
+    <div class="activity-detail competition-detail">
+      ${comp.image ? `<img class="competition-detail-image" src="${esc(imageThumb(comp.image, 900))}" alt="${esc(comp.title)}">` : ''}
+      ${range ? `<p class="muted sm">${esc(range)}</p>` : ''}
+      ${comp.description ? `<p class="activity-detail-text">${esc(comp.description)}</p>` : ''}
+      ${comp.details ? `<p class="activity-detail-text">${esc(comp.details)}</p>` : ''}
+      ${comp.prize ? `<div class="competition-prize"><svg class="ic"><use href="#i-sparkles"/></svg><span>الجائزة: ${esc(comp.prize)}</span></div>` : ''}
+      ${isSupervisor() ? `<button class="btn btn-sm btn-ghost btn-block" type="button" data-comp-edit="${esc(comp.id)}">تعديل المسابقة</button>` : ''}
+    </div>`, null, { backTo: () => openActivityDetails(CLUB_ACTIVITY_GROUPS[0].items[1], null) });
+}
+
+function openCompetitionJoinSheet(id) {
+  const comp = (competitionsCache || []).find((item) => String(item.id) === String(id));
+  if (!comp) return;
+  openSheet(`
+    ${sheetHead('المشاركة في المسابقة', comp.title || 'مسابقة قرائية', { back: true })}
+    <form id="competition-join-form" novalidate>
+      <div class="field"><label for="comp-join-name">الاسم</label><input class="input" id="comp-join-name" maxlength="100" value="${esc((currentMember && currentMember.name) || '')}" required></div>
+      <div class="field"><label for="comp-join-age">العمر</label><input class="input" id="comp-join-age" type="number" min="1" max="120" required></div>
+      <div class="field"><label for="comp-join-gender">الجنس</label><select class="input" id="comp-join-gender"><option value="ذكر">ذكر</option><option value="أنثى">أنثى</option></select></div>
+      <div class="field"><label for="comp-join-phone">رقم الجوال</label><input class="input" id="comp-join-phone" type="tel" maxlength="20" placeholder="05xxxxxxxx" required></div>
+      <button class="btn btn-gold btn-block" type="submit">إرسال المشاركة</button>
+    </form>`, (root) => {
+    root.querySelector('#competition-join-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const payload = {
+        competitionId: String(comp.id),
+        name: root.querySelector('#comp-join-name').value.trim(),
+        age: root.querySelector('#comp-join-age').value,
+        gender: root.querySelector('#comp-join-gender').value,
+        phone: root.querySelector('#comp-join-phone').value.trim()
+      };
+      const result = await cloudRequest('joinCompetition', {
+        id: payload.competitionId,
+        memberId: (currentMember && currentMember.id) || guestCompetitorId(),
+        memberName: payload.name,
+        note: `العمر: ${payload.age} · الجنس: ${payload.gender} · الجوال: ${payload.phone}`
+      });
+      if (!result || result.success !== true) { toast('تعذر إرسال المشاركة', 'info'); return; }
+      toast('تم إرسال مشاركتك', 'check');
+      closeSheet();
+    });
+  }, { backTo: () => openCompetitionDetail(String(comp.id)) });
 }
 
 async function renderCompetitions(root, item) {
@@ -6748,11 +6883,12 @@ async function renderCompetitions(root, item) {
   if (!host) return;
   host.innerHTML = '<p class="deleted-items-loading">جارٍ تحميل المسابقات…</p>';
   const competitions = await loadCompetitions();
+  competitionsCache = competitions;
   if (!host.isConnected) return;
   if (!competitions.length) {
     host.innerHTML = emptyHTML('sparkles', 'لا توجد مسابقات بعد', isSupervisor() ? 'أضف أول مسابقة من الزر أعلاه.' : 'ستظهر مسابقات النادي هنا عند إطلاقها.');
   } else {
-    host.innerHTML = competitions.map(competitionCardHTML).join('');
+    host.innerHTML = `<div class="competition-icon-grid">${competitions.map(competitionCardHTML).join('')}</div>`;
   }
   host.querySelectorAll('[data-comp-toggle]').forEach((button) => {
     button.addEventListener('click', async () => {
@@ -6946,6 +7082,8 @@ function openActivityProgramComposer(item, row) {
     <form id="activity-program-form" novalidate>
       <div class="field"><label for="ap-title">عنوان البرنامج/الكتاب</label><input class="input" id="ap-title" maxlength="200" required placeholder="مثال: جامع السنة في ١٤ شهرًا"></div>
       <div class="field"><label for="ap-details">التفاصيل</label><textarea class="input" id="ap-details" rows="5" maxlength="2000" placeholder="خطة القراءة، المدة، الصفحات يوميًا…"></textarea></div>
+      <div class="field"><label for="ap-image">صورة البرنامج (اختياري)</label><input class="input" id="ap-image" type="file" accept="image/*"></div>
+      <div class="field"><label for="ap-whatsapp">رابط واتساب للانضمام (اختياري)</label><input class="input" id="ap-whatsapp" type="url" placeholder="https://chat.whatsapp.com/..."></div>
       <button class="btn btn-gold btn-block" type="submit">إضافة</button>
     </form>`, (root) => {
     root.querySelector('#activity-program-form').addEventListener('submit', async (event) => {
@@ -6953,7 +7091,13 @@ function openActivityProgramComposer(item, row) {
       const title = root.querySelector('#ap-title').value.trim();
       if (!title) { toast('اكتب عنوان البرنامج', 'info'); return; }
       const details = root.querySelector('#ap-details').value.trim();
-      const line = details ? `${title} — ${details}` : title;
+      const whatsapp = root.querySelector('#ap-whatsapp').value.trim();
+      const imgFile = root.querySelector('#ap-image').files && root.querySelector('#ap-image').files[0];
+      let image = '';
+      if (imgFile) {
+        try { image = await prepareUploadImage(imgFile); } catch (e) { toast('تعذر قراءة الصورة', 'info'); return; }
+      }
+      const line = JSON.stringify({ title, details, image, whatsapp });
       const newItems = currentItems.concat([line]);
       const saved = await saveClubActivity({
         id: item.id,
@@ -7151,6 +7295,7 @@ async function loadBookSummaries(container) {
           <h3 class="ar-title">${esc(item.bookTitle || 'كتاب')}</h3>
           ${item.bookAuthor ? `<p class="book-summary-author">${esc(item.bookAuthor)}</p>` : ''}
           <div class="book-summary-excerpt">${esc(item.summary)}</div>
+          ${item.pdfUrl ? `<a class="btn btn-ghost btn-sm book-summary-pdf" href="${esc(item.pdfUrl)}" target="_blank" rel="noopener noreferrer"><svg class="ic"><use href="#i-article"/></svg> قراءة الملخص PDF</a>` : ''}
           <div class="ar-bottomline">
             <div class="ar-meta"><b>${esc(item.memberName || 'عضو جليس')}</b></div>
             ${isSupervisor() ? `<button class="ar-save book-summary-delete" type="button" data-action="delete-book-summary" data-id="${esc(item.id)}" aria-label="حذف الملخص"><svg class="ic"><use href="#i-trash"/></svg></button>` : ''}
@@ -7196,6 +7341,11 @@ function openBookSummaryComposer() {
         <label for="summary-text">الملخص</label>
         <textarea class="input" id="summary-text" rows="10" maxlength="10000" placeholder="اكتب ملخصك للكتاب: الفكرة الأساسية وما أعجبك فيه…" required></textarea>
       </div>
+      <div class="field">
+        <label for="summary-pdf">ملخص PDF (اختياري)</label>
+        <input class="input" id="summary-pdf" type="file" accept="application/pdf">
+        <small class="meeting-image-status" id="summary-pdf-status">إن أردت رفع ملخص بصيغة PDF، اختر الملف هنا.</small>
+      </div>
       <button class="btn btn-gold btn-block" type="submit"><svg class="ic"><use href="#i-send"/></svg> نشر الملخص</button>
     </form>`, (root) => {
     root.querySelector('#book-summary-form').addEventListener('submit', async (event) => {
@@ -7203,12 +7353,18 @@ function openBookSummaryComposer() {
       const bookTitle = root.querySelector('#summary-book-title').value.trim();
       const summary = root.querySelector('#summary-text').value.trim();
       if (!bookTitle || summary.length < 10) { toast('اكتب اسم الكتاب والملخص', 'info'); return; }
+      let pdfUrl = '';
+      const pdfFile = root.querySelector('#summary-pdf').files && root.querySelector('#summary-pdf').files[0];
+      if (pdfFile) {
+        try { pdfUrl = await readFileAsDataUrl(pdfFile); } catch (e) { toast('تعذر قراءة ملف PDF', 'info'); return; }
+      }
       const result = await cloudRequest('saveBookSummary', {
         memberId: currentMember.id,
         memberName: (currentMember && currentMember.name) || 'عضو جليس',
         bookTitle,
         bookAuthor: root.querySelector('#summary-book-author').value.trim(),
         summary,
+        pdfUrl,
         createdAt: Date.now()
       });
       if (!result || result.success !== true) { toast('تعذر نشر الملخص', 'info'); return; }
@@ -7252,17 +7408,318 @@ async function openWeeklyReportSheet() {
   weeklyReportsMode = 'recent';
   openSheet(`
     ${sheetHead('التقارير الأسبوعية', 'تقارير النادي الأسبوعية — أحدث ٣ تقارير أولًا', { back: true })}
+    <div class="weekly-extra-lists">
+      <button class="weekly-hero-card weekly-log-card" type="button" data-action="open-reading-log">
+        <span class="weekly-hero-icon"><svg class="ic"><use href="#i-book"/></svg></span>
+        <span class="weekly-hero-body">
+          <span class="weekly-hero-kicker">سجل قراءتك</span>
+          <strong>سجّل ما قرأت هذا الأسبوع</strong>
+          <small>صفحاتك، كتابك، فكرتك… اضغط للإضافة</small>
+        </span>
+        <span class="weekly-hero-arrow"><svg class="ic"><use href="#i-chevron-left"/></svg></span>
+        <span class="weekly-hero-preview" id="weekly-reading-log"></span>
+      </button>
+      <button class="weekly-hero-card weekly-rank-card" type="button" data-action="open-week-leaderboard">
+        <span class="weekly-hero-icon"><svg class="ic"><use href="#i-users"/></svg></span>
+        <span class="weekly-hero-body">
+          <span class="weekly-hero-kicker">قائمة الاسبوع</span>
+          <strong>ترتيب الأكثر قراءة هذا الأسبوع</strong>
+          <small>الأعضاء المسجلون فقط — اضغط لعرض الترتيب الكامل</small>
+        </span>
+        <span class="weekly-hero-arrow"><svg class="ic"><use href="#i-chevron-left"/></svg></span>
+        <span class="weekly-hero-preview" id="weekly-week-list"></span>
+      </button>
+    </div>
     <div id="weekly-report" class="weekly-report"><div class="recorded-meetings-loading">جارٍ تحميل التقارير…</div></div>`, null, { backTo: openMoreSheet });
   await loadWeeklyReports();
+  renderWeeklyExtraLists();
 }
 
 let weeklyReportsCache = [];
 let weeklyReportsMode = 'recent';
+let competitionsCache = [];
 
 async function loadWeeklyReports() {
   const result = await cloudRequest('getWeeklyReports');
   weeklyReportsCache = (result && result.success === true && Array.isArray(result.data)) ? result.data : [];
   renderWeeklyReports();
+}
+
+function openReadingLogSheet() {
+  const entries = weekEntries();
+  openSheet(`
+    ${sheetHead('سجل قراءتك', 'سجّل ما قرأت هذا الأسبوع', { back: true })}
+    <form id="reading-log-form" novalidate>
+      <div class="field">
+        <label for="log-pages">عدد الصفحات المقروءة</label>
+        <input class="input" id="log-pages" type="number" min="1" placeholder="مثال: 25" required>
+      </div>
+      <div class="field">
+        <label for="log-book">عنوان الكتاب (اختياري)</label>
+        <input class="input" id="log-book" placeholder="مثال: صاحبة الجلالة">
+      </div>
+      <div class="field">
+        <label for="log-author">اسم المؤلف (اختياري)</label>
+        <input class="input" id="log-author" placeholder="مثال: مصطفى أمين">
+      </div>
+      <div class="field">
+        <label for="log-idea">فكرة الكتاب (اختياري)</label>
+        <textarea class="input" id="log-idea" rows="3" placeholder="نبذة عن الكتاب أو الفكرة"></textarea>
+      </div>
+      <div class="field">
+        <label for="log-image">صورة الخلاف (اختياري)</label>
+        <input class="input" id="log-image" type="file" accept="image/*">
+      </div>
+      <p class="muted sm" style="margin-top:8px;line-height:1.9">نرجو منك تكرما نقل ماكتبته إلى مجموعة النادي، لتثرينا معرفيا وتحفزنا على القراءة.</p>
+      <button class="btn btn-gold btn-block" type="submit"><svg class="ic"><use href="#i-check"/></svg> حفظ في سجل قراءتك</button>
+    </form>
+    <div class="reading-log-list" id="reading-log-list"></div>`, (root) => {
+    const list = root.querySelector('#reading-log-list');
+    const renderLog = () => {
+      const week = weekEntries();
+      if (!list) return;
+      if (!week.length) { list.innerHTML = '<p class="muted sm">لا توجد قراءات هذا الأسبوع.</p>'; return; }
+      list.innerHTML = week.map((e) => `<div class="reading-log-item"><b>${esc(e.bookTitle || 'كتاب')}</b><small>${toAr(e.pages || 0)} صفحة</small></div>`).join('');
+    };
+    renderLog();
+    root.querySelector('#reading-log-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const pages = Number(root.querySelector('#log-pages').value);
+      if (!Number.isFinite(pages) || pages < 1) { toast('أدخل عدد صفحات صحيح', 'info'); return; }
+      const title = root.querySelector('#log-book').value.trim();
+      const author = root.querySelector('#log-author').value.trim();
+      const idea = root.querySelector('#log-idea').value.trim();
+      const file = root.querySelector('#log-image').files && root.querySelector('#log-image').files[0];
+      let imageData = '';
+      if (file) {
+        try { imageData = await prepareUploadImage(file); } catch (e) { toast(e.message || 'تعذر قراءة الصورة', 'info'); return; }
+      }
+      const now = new Date();
+      state.entries.push({
+        id: `e-${Date.now()}`,
+        bookId: null,
+        bookTitle: title || 'قراءة',
+        author,
+        idea,
+        image: imageData,
+        pages,
+        date: toISO(now),
+        note: idea,
+        ts: now.getTime()
+      });
+      saveState();
+      await cloudRequest('saveEntry', {
+        id: state.entries[state.entries.length - 1].id,
+        memberId: currentMember && currentMember.id,
+        memberName: (currentMember && currentMember.name) || 'عضو جليس',
+        bookId: '',
+        bookTitle: title || 'قراءة',
+        pages,
+        date: toISO(now),
+        createdAt: now.getTime()
+      });
+      toast('تم حفظ قراءتك', 'check');
+      root.querySelector('#reading-log-form').reset();
+      renderLog();
+      renderWeeklyExtraLists();
+    });
+  }, { backTo: openWeeklyReportSheet });
+}
+
+const WEEK_ANCHOR_KEY = 'jalees-week-anchor-v1';
+
+async function weekAnchor() {
+  try {
+    const result = await cloudRequest('getWeekState');
+    if (result && result.success === true && result.state && result.state.date) {
+      return { date: result.state.date, number: Number(result.state.number) || 205 };
+    }
+  } catch (e) {}
+  try {
+    const raw = localStorage.getItem(WEEK_ANCHOR_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.date) return { date: parsed.date, number: Number(parsed.number) || 205 };
+    }
+  } catch (e) {}
+  return { date: toISO(startOfWeek()), number: 205 };
+}
+
+async function clubWeekNumber() {
+  const anchor = await weekAnchor();
+  return anchor.number || 205;
+}
+
+function openSharedSheet(name) {
+  const key = String(name || '').trim();
+  if (key === 'weekly' || key === 'report') {
+    openWeeklyReportSheet();
+    setTimeout(() => openWeekLeaderboardSheet(), 500);
+    return true;
+  }
+  if (key === 'leaderboard' || key === 'week') {
+    openWeekLeaderboardSheet();
+    return true;
+  }
+  if (key === 'reading-log' || key === 'log') {
+    openReadingLogSheet();
+    return true;
+  }
+  if (key === 'selections') {
+    openClubSelectionsSheet('quotes');
+    return true;
+  }
+  if (key === 'summaries') {
+    openBookSummariesSheet();
+    return true;
+  }
+  if (key === 'activities') {
+    openClubProgramsSheet();
+    return true;
+  }
+  if (key === 'meeting') {
+    openMeetingSheet();
+    return true;
+  }
+  return false;
+}
+
+async function openWeekLeaderboardSheet() {
+  const anchor = await weekAnchor();
+  const weekStarts = [0, -1, -2, -3].map((o) => toISO(startOfWeek(addDays(fromISO(anchor.date), o * 7))));
+  const all = await collectAllMemberEntries();
+  const byMember = new Map();
+  all.forEach((e) => {
+    const key = e.memberId || e.memberName;
+    if (!byMember.has(key)) {
+      byMember.set(key, { name: e.memberName, pages: 0, weeks: [0, 0, 0, 0], days: new Set() });
+    }
+    const m = byMember.get(key);
+    const pages = Number(e.pages || 0);
+    m.pages += pages;
+    if (e.date) m.days.add(String(e.date));
+    const ws = toISO(startOfWeek(fromISO(e.date)));
+    const idx = weekStarts.indexOf(ws);
+    if (idx >= 0) m.weeks[idx] += pages;
+  });
+  const ranked = [...byMember.values()].sort((a, b) => b.weeks[0] - a.weeks[0] || b.pages - a.pages);
+  ranked.forEach((m) => { m.daily = Math.round(m.pages / Math.max(1, m.days.size)); });
+  const members = (approvedMembersCache || []).filter((m) => m && m.name && String(m.role || '').toLowerCase() !== 'friend');
+  const rows = members.map((m) => {
+    const found = ranked.find((r) => normalizeName(r.name) === normalizeName(m.name));
+    return {
+      name: m.name,
+      pages: found ? found.weeks[0] : 0,
+      weeks: found ? found.weeks : [0, 0, 0, 0],
+      total: found ? found.pages : 0,
+      daily: found ? found.daily : 0
+    };
+  }).sort((a, b) => b.pages - a.pages || b.total - a.total);
+  const maxPages = rows.length ? Math.max(...rows.map((r) => r.pages), 1) : 1;
+  const podiumOrder = rows.length >= 2 ? [rows[1], rows[0], rows[2]].filter(Boolean) : rows;
+  const placeOf = (m) => rows.indexOf(m) + 1;
+  openSheet(`
+    ${sheetHead('قائمة الاسبوع', `ترتيب الأكثر قراءة هذا الأسبوع · ${toAr(rows.length)} عضو`, { back: true })}
+    <div class="weekly-board">
+      <div class="weekly-board-head">
+        <span class="weekly-board-kicker">لوحة المتصدرين</span>
+        <button class="weekly-participants" type="button" data-action="week-participants">المشاركون</button>
+        <button class="weekly-share" type="button" data-action="share-sheet" data-sheet="week">مشاركة الرابط</button>
+        ${isSupervisor() ? `<button class="weekly-new-week" type="button" data-action="start-new-week">بدء أسبوع جديد</button>` : ''}
+        <div class="weekly-week-number"><strong>${toAr(await clubWeekNumber())}</strong><span>الأسبوع القرائي</span></div>
+        <h3>تقرير قراءة أعضاء نادي جليس</h3>
+        <p>يُحدَّث تلقائيًا من سجل قراءات الأعضاء</p>
+      </div>
+      <div class="weekly-podium">
+        ${podiumOrder.map((m) => {
+          const place = placeOf(m);
+          return `<div class="weekly-podium-item place-${place}">
+            <span class="weekly-podium-avatar">${esc((m.name || 'ج').trim().charAt(0))}</span>
+            <b>${esc(m.name)}</b>
+            <span class="weekly-podium-pages"><strong>${toAr(m.pages)}</strong> صفحة</span>
+          </div>`;
+        }).join('')}
+      </div>
+      <div class="weekly-rank-title">الترتيب الكامل — تقرير قراءة الأعضاء</div>
+      <div class="weekly-table">
+        <div class="weekly-table-head">
+          <span>م</span><span>الاسم</span><span>هذا الأسبوع</span><span>الأسبوع الماضي</span><span>قبل الماضي</span><span>قبل ٣ أسابيع</span><span>المجموع</span><span>المعدل اليومي</span>
+        </div>
+        ${rows.map((m, i) => `
+          <div class="weekly-table-row${i < 3 ? ' top' : ''}">
+            <span class="weekly-rank-num">${toAr(i + 1)}</span>
+            <span class="weekly-table-name"><i>${esc((m.name || 'ج').trim().charAt(0))}</i>${esc(m.name)}</span>
+            <span class="weekly-table-cell strong">${toAr(m.pages)}</span>
+            <span class="weekly-table-cell">${toAr(m.weeks[1])}</span>
+            <span class="weekly-table-cell">${toAr(m.weeks[2])}</span>
+            <span class="weekly-table-cell">${toAr(m.weeks[3])}</span>
+            <span class="weekly-table-cell">${toAr(m.total)}</span>
+            <span class="weekly-table-cell">${toAr(m.daily)}</span>
+          </div>`).join('') || '<p class="muted sm">لا توجد بيانات</p>'}
+      </div>
+    </div>`, null, { backTo: openWeeklyReportSheet });
+}
+
+async function collectAllMemberEntries() {
+  let out = [];
+  try {
+    const result = await cloudRequest('getAllEntries');
+    if (result && result.success === true && Array.isArray(result.data)) {
+      out = result.data.filter((e) => String(e.memberType || '').toLowerCase() !== 'friend').map((e) => ({
+        id: e.id, bookId: e.bookId, bookTitle: e.bookTitle, pages: e.pages, date: e.date, ts: e.ts,
+        memberId: e.memberId, memberName: e.memberName || 'عضو جليس', role: ''
+      }));
+    }
+  } catch (e) {}
+  if (out.length) return out;
+  try {
+    Object.keys(localStorage).forEach((key) => {
+      if (!key.startsWith(MEMBER_KEY_PREFIX)) return;
+      let parsed = null;
+      try { parsed = JSON.parse(localStorage.getItem(key)); } catch (e) { parsed = null; }
+      if (!parsed || !Array.isArray(parsed.entries)) return;
+      const memberId = parsed.memberId || key.slice(MEMBER_KEY_PREFIX.length);
+      const memberName = (parsed.profile && parsed.profile.name) ? parsed.profile.name : (parsed.memberName || memberId);
+      const role = (parsed.profile && parsed.profile.role) ? String(parsed.profile.role).toLowerCase() : '';
+      const memberType = (parsed.profile && parsed.profile.memberType) ? String(parsed.profile.memberType).toLowerCase() : '';
+      if (role === 'friend' || memberType === 'friend') return;
+      parsed.entries.forEach((entry) => {
+        if (!entry) return;
+        out.push({ ...entry, memberId, memberName, role });
+      });
+    });
+  } catch (e) {}
+  return out;
+}
+
+async function renderWeeklyExtraLists() {
+  const logBox = document.getElementById('weekly-reading-log');
+  const weekBox = document.getElementById('weekly-week-list');
+  if (logBox) {
+    const week = weekEntries();
+    if (!week.length) {
+      logBox.innerHTML = '<span class="reading-list-book"><b>لا توجد قراءات هذا الأسبوع</b></span>';
+    } else {
+      logBox.innerHTML = week.map((e) => `<span class="reading-list-book"><b>${esc(e.bookTitle || 'كتاب')}</b><small>${toAr(e.pages || 0)} صفحة</small></span>`).join('');
+    }
+  }
+  if (weekBox) {
+    const start = toISO(startOfWeek());
+    const end = toISO(addDays(startOfWeek(), 6));
+    const all = (await collectAllMemberEntries()).filter((e) => e.date >= start && e.date <= end);
+    const byMember = new Map();
+    all.forEach((e) => {
+      const key = e.memberId || e.memberName;
+      if (!byMember.has(key)) byMember.set(key, { name: e.memberName, pages: 0 });
+      byMember.get(key).pages += Number(e.pages || 0);
+    });
+    const ranked = [...byMember.values()].sort((a, b) => b.pages - a.pages);
+    if (!ranked.length) {
+      weekBox.innerHTML = '<span class="reading-list-book"><b>لا توجد قراءات هذا الأسبوع</b></span>';
+    } else {
+      weekBox.innerHTML = ranked.map((m, i) => `<span class="reading-list-book"><b>${toAr(i + 1)}. ${esc(m.name)}</b><small>${toAr(m.pages)} صفحة</small></span>`).join('');
+    }
+  }
 }
 
 function weeklyReportLabel(report) {
@@ -8107,22 +8564,22 @@ function openMoreSheet() {
       </button>
       <button class="more-item" type="button" data-action="reading-window">
         <span class="more-icon"><svg class="ic"><use href="#i-book"/></svg></span>
-        <div class="more-body"><strong>مختارات النادي</strong><p>صور ونصائح عن القراءة وفوائدها — بإضافة المشرف</p></div>
+        <div class="more-body"><strong>مختارات النادي</strong><p>اقتباسات النادي المختارة ، نوافذ قرائية ، قوائم قرائية مختارة</p></div>
         <svg class="ic chev"><use href="#i-chevron-left"/></svg>
       </button>
       <button class="more-item" type="button" data-action="weekly-report">
         <span class="more-icon"><svg class="ic"><use href="#i-chart"/></svg></span>
-        <div class="more-body"><strong>التقرير الأسبوعي</strong><p>كم قرأ الأعضاء من صفحات خلال الأسبوع</p></div>
+        <div class="more-body"><strong>التقرير الأسبوعي</strong><p>التقرير الأسبوعي لقراءة أعضاء النادي</p></div>
         <svg class="ic chev"><use href="#i-chevron-left"/></svg>
       </button>
       <button class="more-item" type="button" data-action="book-summaries">
         <span class="more-icon"><svg class="ic"><use href="#i-article"/></svg></span>
-        <div class="more-body"><strong>ملخصات الكتب</strong><p>ملخصات وتقارير كتب مكتبة النادي</p></div>
+        <div class="more-body"><strong>ملخصات الكتب</strong><p>ملخصات الكتب التي كتبها أعضاء النادي</p></div>
         <svg class="ic chev"><use href="#i-chevron-left"/></svg>
       </button>
       <button class="more-item" type="button" data-action="club-programs">
         <span class="more-icon"><svg class="ic"><use href="#i-sparkles"/></svg></span>
-        <div class="more-body"><strong>الأنشطة</strong><p>الأنشطة والدورات الثقافية</p></div>
+        <div class="more-body"><strong>الأنشطة</strong><p>أنشطة النادي الحضورية والأنشطة التي عن بعد ومجموعات النادي القرائية</p></div>
         <svg class="ic chev"><use href="#i-chevron-left"/></svg>
       </button>
       ${isSupervisor() ? `
@@ -9366,6 +9823,86 @@ async function handleGlobalClick(event) {
       closeSheet();
       openWeeklyReportSheet();
       break;
+    case 'open-reading-log':
+      openReadingLogSheet();
+      break;
+    case 'open-week-leaderboard':
+      openWeekLeaderboardSheet();
+      break;
+    case 'week-participants': {
+      const anchor = await weekAnchor();
+      const ws = toISO(startOfWeek(fromISO(anchor.date)));
+      const we = toISO(addDays(fromISO(anchor.date), 6));
+      const entries = collectAllMemberEntries().filter((e) => e.date >= ws && e.date <= we);
+      const byName = new Map();
+      entries.forEach((e) => {
+        const key = e.memberName || e.memberId;
+        if (!byName.has(key)) byName.set(key, { name: key, pages: 0, sessions: 0 });
+        const m = byName.get(key);
+        m.pages += Number(e.pages || 0);
+        m.sessions += 1;
+      });
+      const list = [...byName.values()].sort((a, b) => b.pages - a.pages);
+      openSheet(`
+        ${sheetHead('مشاركو هذا الأسبوع', `جاهزون لترحيل بياناتهم إلى الأسبوع الجديد · ${toAr(list.length)} مشارك`, { back: true })}
+        <div class="reading-list-books">
+          ${list.length ? list.map((m) => `<span class="reading-list-book"><b>${esc(m.name)}</b><small>${toAr(m.pages)} صفحة · ${toAr(m.sessions)} تسجيل</small></span>`).join('') : '<span class="reading-list-book"><b>لا يوجد مشاركون بعد هذا الأسبوع</b></span>'}
+        </div>`, null, { backTo: openWeekLeaderboardSheet });
+      break;
+    }
+    case 'share-sheet': {
+      const sheetKey = actionEl.dataset.sheet || 'weekly';
+      const url = location.href.split('?')[0] + '?sheet=' + encodeURIComponent(sheetKey);
+      await copyText(url);
+      toast('تم نسخ رابط الصفحة', 'check');
+      break;
+    }
+    case 'start-new-week': {
+      if (!isSupervisor()) { toast('غير مصرح', 'info'); break; }
+      openConfirm({
+        title: 'بدء أسبوع جديد',
+        text: 'هل أنت متأكد من بداية أسبوع جديد؟ سيتحول الأسبوع الحالي إلى الأسبوع الماضي، وتظهر قراءات الأعضاء الجديدة في الأسبوع الجديد.',
+        confirmLabel: 'نعم، ابدأ الأسبوع الجديد',
+        danger: false,
+        onConfirm: async () => {
+          const anchor = await weekAnchor();
+          const nextNumber = (anchor.number || 205) + 1;
+          try {
+            localStorage.setItem(WEEK_ANCHOR_KEY, JSON.stringify({ date: toISO(startOfWeek()), number: nextNumber }));
+          } catch (e) {}
+          await cloudRequest('saveWeekState', { date: toISO(startOfWeek()), number: nextNumber, by: (currentMember && currentMember.name) || 'مشرف' });
+          toast('تم بدء الأسبوع الجديد', 'check');
+          closeSheet();
+          setTimeout(() => openWeekLeaderboardSheet(), 340);
+        }
+      });
+      break;
+    }
+    case 'open-competition-detail':
+      openCompetitionDetail(id);
+      break;
+    case 'open-competition-join':
+      openCompetitionJoinSheet(id);
+      break;
+    case 'open-activity-program': {
+      const idx = Number(actionEl.dataset.index) || 0;
+      const active = document.querySelector('.sheet-head h2');
+      const item = CLUB_ACTIVITY_GROUPS.reduce((all, g) => all.concat(g.items), []).find((e) => e.title === (active ? active.textContent.trim() : ''));
+      const result = await cloudRequest('getActivities');
+      const rows = (result && Array.isArray(result.activities)) ? result.activities : [];
+      const row = rows.find((r) => item && r.id === item.id);
+      const list = (row && Array.isArray(row.items)) ? row.items : (item ? item.items : []);
+      const program = parseActivityItem(list[idx]);
+      const name = program.title || 'تفاصيل البرنامج';
+      openSheet(`
+        ${sheetHead(name, 'تفاصيل البرنامج', { back: true })}
+        <div class="activity-detail">
+          ${program.image ? `<img class="activity-program-image" src="${esc(imageThumb(program.image, 900))}" alt="${esc(name)}">` : ''}
+          ${program.details && program.details !== program.title ? `<p class="activity-detail-text" style="white-space:pre-wrap">${esc(program.details)}</p>` : ''}
+          <a class="activity-join-link" href="${esc(program.whatsapp || PROGRAM_WHATSAPP_URL)}" target="_blank" rel="noopener noreferrer">انضم إلى البرنامج</a>
+        </div>`, null, { backTo: () => openActivityDetails(item || CLUB_ACTIVITY_GROUPS[0].items[0], row || null) });
+      break;
+    }
     case 'add-weekly-report':
       openWeeklyReportComposer();
       break;
@@ -9823,6 +10360,36 @@ async function handleGlobalClick(event) {
     case 'meeting':
       openMeetingSheet(id);
       break;
+    case 'meeting-rsvp': {
+      state.rsvp = !state.rsvp;
+      saveState();
+      renderMeetingCard();
+      toast(state.rsvp ? 'تم تسجيل حضورك' : 'تم إلغاء الحضور', 'check');
+      break;
+    }
+    case 'meeting-calendar': {
+      const m = getCurrentMeeting();
+      const date = String(m.date || '').replace(/-/g, '');
+      const [hh, mm] = String(m.time || '20:00').split(':');
+      const start = `${date}T${hh || '20'}${mm || '00'}00`;
+      const endHour = String((Number(hh || 20) + 1) % 24).padStart(2, '0');
+      const end = `${date}T${endHour}${mm || '00'}00`;
+      const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Jalees//Meeting//AR', 'BEGIN:VEVENT',
+        `UID:${m.id}@jalees`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').split('.')[0]}Z`,
+        `DTSTART:${start}`, `DTEND:${end}`, `SUMMARY:${m.title || 'لقاء جليس'}`,
+        `DESCRIPTION:${m.description || ''}`, `LOCATION:${m.location || ''}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+      const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'jalees-meeting.ics';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      toast('تم تنزيل حدث التقويم', 'check');
+      break;
+    }
     case 'meeting-archive':
       openMeetingArchiveSheet();
       break;
@@ -9897,6 +10464,14 @@ async function handleGlobalClick(event) {
     }
     case 'like-article': {
       toggleCloudLike('article', id);
+      break;
+    }
+    case 'open-article-comments': {
+      openArticleSheet(id);
+      setTimeout(() => {
+        const box = document.querySelector('#article-comment-text');
+        if (box) box.focus({ preventScroll: false });
+      }, 360);
       break;
     }
     case 'save-quote': {
@@ -10668,6 +11243,7 @@ async function init() {
     const requested = params.get('screen');
     if (params.get('article')) await openSharedArticlePage(params.get('article'));
     else if (params.get('quote')) await openSharedQuotePage(params.get('quote'));
+    else if (params.get('sheet')) openSharedSheet(params.get('sheet'));
     else if (requested) go(requested);
   } else {
     /* وضع زائر: تصفح عام بدون تسجيل */
@@ -10687,6 +11263,7 @@ async function init() {
     const requested = params.get('screen');
     if (params.get('article')) await openSharedArticlePage(params.get('article'));
     else if (params.get('quote')) await openSharedQuotePage(params.get('quote'));
+    else if (params.get('sheet')) openSharedSheet(params.get('sheet'));
     else if (requested) go(requested);
   }
   setTimeout(hideSplash, 4000);
