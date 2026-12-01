@@ -7600,7 +7600,7 @@ async function openWeekLeaderboardSheet() {
         <button class="weekly-share" type="button" data-action="share-sheet" data-sheet="week">مشاركة الرابط</button>
         ${isSupervisor() ? `<button class="weekly-new-week" type="button" data-action="start-new-week">بدء أسبوع جديد</button>` : ''}
         ${isSupervisor() ? `<button class="weekly-new-week" type="button" data-action="reset-week-data" style="inset-inline-end:14px;inset-block-start:82px;background:rgba(227,100,100,.16);border-color:rgba(227,100,100,.5);color:#F3A6A6">صفر البيانات</button>` : ''}
-        <div class="weekly-week-number"><strong>${toAr(weekNum)}</strong><span>الأسبوع القرائي</span></div>
+        <div class="weekly-week-number"><strong>${weekNum}</strong><span>الأسبوع القرائي</span></div>
         <h3>تقرير قراءة أعضاء نادي جليس الاسبوعي</h3>
         <p>يُحدَّث تلقائيًا من سجل قراءات الأعضاء</p>
       </div>
@@ -7608,7 +7608,9 @@ async function openWeekLeaderboardSheet() {
     </div>`, null, { backTo: openWeeklyReportSheet });
   (async () => {
     const anchor = await weekAnchor();
+    const weekNum = anchor.number || 205;
     const weekStarts = [0, -1, -2, -3].map((o) => toISO(startOfWeek(addDays(fromISO(anchor.date), o * 7))));
+    const weekNums = [weekNum, weekNum - 1, weekNum - 2, weekNum - 3];
     const all = await collectAllMemberEntries();
     const byMember = new Map();
     all.forEach((e) => {
@@ -7646,9 +7648,9 @@ async function openWeekLeaderboardSheet() {
       const loading = board.querySelector('.weekly-loading');
       if (loading) loading.remove();
       const sub = root.querySelector('.sheet-head p');
-      if (sub) sub.textContent = `ترتيب الأكثر قراءة هذا الأسبوع · ${toAr(rows.length)} عضو`;
+      if (sub) sub.textContent = `تقرير قراءة أعضاء نادي جليس الاسبوعي · الأسبوع ${weekNum} · ${rows.length} عضو`;
       const badge = root.querySelector('.weekly-board-head .weekly-week-number strong');
-      if (badge) badge.textContent = toAr(await clubWeekNumber());
+      if (badge) badge.textContent = await clubWeekNumber();
       board.insertAdjacentHTML('beforeend', `
         <div class="weekly-podium">
           ${podiumOrder.map((m) => {
@@ -7656,25 +7658,25 @@ async function openWeekLeaderboardSheet() {
             return `<div class="weekly-podium-item place-${place}">
               <span class="weekly-podium-avatar">${esc((m.name || 'ج').trim().charAt(0))}</span>
               <b>${esc(m.name)}</b>
-              <span class="weekly-podium-pages"><strong>${toAr(m.pages)}</strong> صفحة</span>
+              <span class="weekly-podium-pages"><strong>${m.pages}</strong> صفحة</span>
             </div>`;
           }).join('')}
         </div>
         <div class="weekly-rank-title">الترتيب الكامل — تقرير قراءة الأعضاء</div>
         <div class="weekly-table">
           <div class="weekly-table-head">
-            <span>م</span><span>الاسم</span><span>هذا الأسبوع</span><span>الأسبوع الماضي</span><span>قبل الماضي</span><span>قبل ٣ أسابيع</span><span>المجموع</span><span>المعدل اليومي</span>
+            <span>م</span><span>الاسم · الصفحات</span><span>الأسبوع ${weekNums[0]}</span><span>الأسبوع ${weekNums[1]}</span><span>الأسبوع ${weekNums[2]}</span><span>الأسبوع ${weekNums[3]}</span><span>المجموع</span><span>المعدل اليومي</span>
           </div>
           ${rows.map((m, i) => `
             <div class="weekly-rank-row${i < 3 ? ' top' : ''}">
-              <span class="weekly-rank-num">${toAr(i + 1)}</span>
+              <span class="weekly-rank-num">${i + 1}</span>
               <span class="weekly-table-name"><i>${esc((m.name || 'ج').trim().charAt(0))}</i>${esc(m.name)}</span>
-              <span class="weekly-table-cell strong">${toAr(m.pages)}</span>
-              <span class="weekly-table-cell">${toAr(m.weeks[1])}</span>
-              <span class="weekly-table-cell">${toAr(m.weeks[2])}</span>
-              <span class="weekly-table-cell">${toAr(m.weeks[3])}</span>
-              <span class="weekly-table-cell">${toAr(m.total)}</span>
-              <span class="weekly-table-cell">${toAr(m.daily)}</span>
+              <span class="weekly-table-cell strong">${m.pages}</span>
+              <span class="weekly-table-cell">${m.weeks[1]}</span>
+              <span class="weekly-table-cell">${m.weeks[2]}</span>
+              <span class="weekly-table-cell">${m.weeks[3]}</span>
+              <span class="weekly-table-cell">${m.total}</span>
+              <span class="weekly-table-cell">${m.daily}</span>
             </div>`).join('') || '<p class="muted sm">لا توجد بيانات</p>'}
         </div>
         <div class="weekly-print-wrap">
@@ -8442,7 +8444,6 @@ async function loadReadingTips(container) {
           <span class="reading-window-card-body">
             <strong>${esc(tip.title || 'نصيحة قرائية')}</strong>
             ${tip.body ? `<span class="reading-window-card-text">${esc(tip.body)}</span>` : ''}
-            ${tip.createdAt ? `<small>${esc(readingWindowDate(tip.createdAt))}</small>` : ''}
           </span>
         </button>
         ${isSupervisor() ? `<button class="reading-window-card-delete" type="button" data-action="delete-reading-tip" data-id="${esc(tip.id)}" aria-label="حذف النافذة">حذف</button>` : ''}
@@ -10462,20 +10463,15 @@ async function handleGlobalClick(event) {
       const start = `${date}T${hh || '20'}${mm || '00'}00`;
       const endHour = String((Number(hh || 20) + 1) % 24).padStart(2, '0');
       const end = `${date}T${endHour}${mm || '00'}00`;
-      const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Jalees//Meeting//AR', 'BEGIN:VEVENT',
-        `UID:${m.id}@jalees`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').split('.')[0]}Z`,
-        `DTSTART:${start}`, `DTEND:${end}`, `SUMMARY:${m.title || 'لقاء جليس'}`,
-        `DESCRIPTION:${m.description || ''}`, `LOCATION:${m.location || ''}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
-      const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'jalees-meeting.ics';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
-      toast('تم تنزيل حدث التقويم', 'check');
+      const params = new URLSearchParams({
+        action: 'TEMPLATE',
+        text: m.title || 'لقاء جليس',
+        dates: `${start}/${end}`,
+        details: m.description || '',
+        location: m.location || ''
+      });
+      window.open('https://calendar.google.com/calendar/render?' + params.toString(), '_blank', 'noopener');
+      toast('تم فتح التقويم لإضافة الحدث', 'check');
       break;
     }
     case 'meeting-archive':

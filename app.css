@@ -3454,7 +3454,7 @@ textarea::placeholder { color: #A9B1AC; }
 .activity-icon-card small { font-size:7.5px; color:var(--muted); }
 .book-summary-pdf { margin-bottom:8px; }
 .weekly-table { display:grid; gap:4px; }
-.weekly-table-head, .weekly-table-row { display:grid; grid-template-columns:26px minmax(90px,1.4fr) repeat(6,minmax(42px,1fr)); align-items:center; gap:4px; }
+.weekly-table-head, .weekly-table-row { display:grid; grid-template-columns:26px minmax(110px,1.5fr) repeat(4,minmax(52px,1fr)); align-items:center; gap:4px; }
 .weekly-table-head { padding:8px 9px; border-radius:10px; background:linear-gradient(145deg,#1E3A2B,#2C5340); color:rgba(248,245,238,.85); font-size:7.5px; font-weight:800; text-align:center; }
 .weekly-table-head span:first-child { text-align:center; }
 .weekly-table-head span:nth-child(2) { text-align:start; }
@@ -3462,6 +3462,7 @@ textarea::placeholder { color: #A9B1AC; }
 .weekly-table-row.top { background:linear-gradient(100deg,rgba(197,155,99,.08),var(--white)); border-color:rgba(197,155,99,.35); }
 .weekly-table-name { display:flex; align-items:center; gap:7px; min-width:0; font-size:9.5px; font-weight:750; color:var(--green-700); overflow:visible; text-overflow:clip; white-space:normal; line-height:1.5; }
 .weekly-table-name i { flex:none; width:22px; height:22px; display:grid; place-items:center; border-radius:50%; font-style:normal; font-size:9px; font-weight:800; color:#fff; background:linear-gradient(145deg,#2C5340,#1E3A2B); }
+.weekly-inline-pages { margin-inline-start:6px; padding:2px 7px; border-radius:999px; background:rgba(197,155,99,.16); color:var(--gold-700); font-size:8.5px; font-weight:850; }
 .weekly-table-cell { text-align:center; font-size:9.5px; font-weight:700; color:var(--green-700); }
 .weekly-table-cell.strong { font-size:11px; font-weight:850; color:var(--gold-700); }
 .weekly-report-media { overflow: hidden; background: var(--paper-2); }
