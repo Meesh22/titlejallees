@@ -10,6 +10,9 @@ const RECORDED_MEETINGS_SHEET = 'أرشيف النادي';
 const READING_TIPS_SHEET = 'النوافذ القرائية';
 const PROFILES_SHEET = 'الملفات الشخصية';
 const ENTRIES_SHEET = 'سجلات القراءة';
+const WEEK_ARCHIVE_SHEET = 'أرشيف قراءات الأسابيع';
+const ENTRY_HEADERS = ['id', 'memberId', 'memberName', 'bookId', 'bookTitle', 'pages', 'date', 'createdAt', 'author', 'idea', 'image'];
+const WEEK_ARCHIVE_HEADERS = ['id', 'weekNo', 'weekStart', 'weekEnd', 'memberId', 'memberName', 'bookId', 'bookTitle', 'author', 'idea', 'image', 'pages', 'date', 'createdAt', 'archivedAt', 'archivedBy'];
 const LIKES_SHEET = 'الإعجابات';
 const PERSONAL_BOOKS_SHEET = 'كتبي الخاصة';
 const READING_LISTS_SHEET = 'القوائم القرائية';
@@ -38,6 +41,7 @@ function imageSubfolderName(prefix) {
   const p = String(prefix || '').toLowerCase();
   if (p.startsWith('member')) return 'صور الأعضاء';
   if (p === 'book' || p === 'mybook') return 'أغلفة الكتب';
+  if (p === 'entry' || p === 'weekentry') return 'صور القراءات';
   if (p === 'article') return 'صور المقالات';
   if (p === 'meeting' || p === 'recording') return 'لقاءات وتسجيلات';
   if (p === 'quote' || p === 'selquote' || p === 'weekly') return 'اقتباسات';
@@ -791,7 +795,22 @@ function getProfilesSheet(ss) {
   return getDataSheet(resolveSpreadsheet(ss), PROFILES_SHEET, ['memberId', 'name', 'role', 'joined', 'goal', 'lastWeekPages', 'notifications']);
 }
 function getEntriesSheet(ss) {
-  return getDataSheet(resolveSpreadsheet(ss), ENTRIES_SHEET, ['id', 'memberId', 'memberName', 'bookId', 'bookTitle', 'pages', 'date', 'createdAt']);
+  const sheet = getDataSheet(resolveSpreadsheet(ss), ENTRIES_SHEET, ENTRY_HEADERS);
+  /* الأعمدة الجديدة تُضاف لجدول موجود دون مسح بياناته */
+  const width = typeof sheet.getMaxColumns === 'function' ? sheet.getMaxColumns() : 0;
+  if (width < ENTRY_HEADERS.length) sheet.insertColumnsAfter(width, ENTRY_HEADERS.length - width);
+  const headerRow = sheetHeaderList(sheet);
+  const wanted = ENTRY_HEADERS.slice(8);
+  const needsFix = wanted.some((name, i) => String(headerRow[8 + i] || '') !== name);
+  if (needsFix) sheet.getRange(1, 9, 1, wanted.length).setValues([wanted]);
+  return sheet;
+}
+
+function getWeekArchiveSheet(ss) {
+  const sheet = getDataSheet(resolveSpreadsheet(ss), WEEK_ARCHIVE_SHEET, WEEK_ARCHIVE_HEADERS);
+  const width = typeof sheet.getMaxColumns === 'function' ? sheet.getMaxColumns() : 0;
+  if (width < WEEK_ARCHIVE_HEADERS.length) sheet.insertColumnsAfter(width, WEEK_ARCHIVE_HEADERS.length - width);
+  return sheet;
 }
 
 function getReadingTipsSheet(ss) {
@@ -1072,7 +1091,7 @@ const PUBLIC_API_ACTIONS = new Set([
   'getMeetings', 'getRecordedMeetings', 'getBookRatings', 'getActivities',
   'getCompetitions', 'getSelectionQuotes', 'getReadingTips', 'getReadingLists',
   'getBookSummaries', 'getWeeklyReport', 'getWeeklyReports', 'getApprovedMembers',
-  'getMemberProfile', 'getAllEntries', 'getWeekState', 'getArticleComments', 'saveJoinRequest', 'requestRegistrationCode',
+  'getMemberProfile', 'getAllEntries', 'getWeekArchive', 'getWeekState', 'getArticleComments', 'saveJoinRequest', 'requestRegistrationCode',
   'verifyRegistrationCode', 'loginMember', 'requestPasswordReset', 'resetPassword',
   'joinCompetition', 'leaveCompetition', 'getLikes', 'getSelectionImages', 'seedClubBooks'
 ]);
@@ -1094,7 +1113,8 @@ const ADMIN_API_ACTIONS = new Set([
   'deleteRecordedMeeting', 'saveActivity', 'getJoinRequests',
   'deleteSelectionImage', 'shareSelectionFolder', 'getSelectionFolders', 'setSelectionFolder',
   'moveSelectionImage', 'moveAllSelectionImages', 'deleteAllSelectionQuotes', 'deleteAllReadingTips',
-  'saveSelectionImagesToDrive', 'uploadImagesToDrive', 'deleteAllEntries', 'resetWeekState'
+  'saveSelectionImagesToDrive', 'uploadImagesToDrive', 'deleteAllEntries', 'resetWeekState',
+  'archiveWeekEntries', 'deleteAllWeekArchives', 'clearCurrentWeekEntries'
 ]);
 const CONSULTANT_API_ACTIONS = new Set(['answerConsultation']);
 const MEMBER_BOUND_ACTIONS = new Set([
@@ -2984,7 +3004,8 @@ function doPost(e) {
       const entryId = String(data.id || `entry-${Date.now()}`);
       const rowData = [
         entryId, memberId, data.memberName || '', data.bookId || '',
-        data.bookTitle || '', Number(data.pages) || 0, data.date || '', data.createdAt || Date.now()
+        data.bookTitle || '', Number(data.pages) || 0, data.date || '', data.createdAt || Date.now(),
+        String(data.author || ''), String(data.idea || ''), storeImage(data.image, 'entry')
       ];
       const lastRow = sheet.getLastRow();
       if (lastRow >= 2) {
@@ -3099,11 +3120,15 @@ function doPost(e) {
       const sheet = getBookSummariesSheet(ss);
       const memberId = String(data.memberId || '').trim();
       if (!memberId) throw new Error('سجّل الدخول لنشر الملخص');
+      const summaryText = String(data.summary || '').trim();
+      const pdfUrl = String(data.pdfUrl || '').trim();
+      if (!summaryText && !pdfUrl) throw new Error('اكتب ملخصا أو أرفق ملف PDF');
+      if (pdfUrl && !/^(https?:\/\/|data:application\/pdf;base64,)/i.test(pdfUrl)) throw new Error('رابط ملف PDF غير صالح');
       const summaryId = String(data.id || `sum-${Date.now()}`);
       sheet.appendRow([
         summaryId, memberId, safeSheetValue(data.memberName || ''), safeSheetValue(data.bookTitle || ''),
-        safeSheetValue(data.bookAuthor || ''), safeSheetValue(data.summary || ''), data.createdAt || Date.now(), '', '',
-        data.pdfUrl ? storePdf(data.pdfUrl, 'summary') : ''
+        safeSheetValue(data.bookAuthor || ''), safeSheetValue(summaryText), data.createdAt || Date.now(), '', '',
+        pdfUrl ? storePdf(pdfUrl, 'summary') : ''
       ]);
       try {
         notifySupervisors(
@@ -4938,14 +4963,17 @@ function doGet(e) {
       const sheet = getEntriesSheet(ss);
       const lastRow = sheet.getLastRow();
       if (lastRow < 2 || !memberId) return output({ success: true, data: [] });
-      const rows = sheet.getRange(2, 1, lastRow - 1, 8).getValues();
+      const rows = sheet.getRange(2, 1, lastRow - 1, ENTRY_HEADERS.length).getValues();
       const entries = rows.filter((row) => String(row[1] || '') === memberId).map((row) => ({
         id: String(row[0] || ''),
         bookId: row[3] || '',
         bookTitle: String(row[4] || ''),
         pages: Number(row[5]) || 0,
         date: row[6] || '',
-        ts: Number(row[7]) || 0
+        ts: Number(row[7]) || 0,
+        author: String(row[8] || ''),
+        idea: String(row[9] || ''),
+        image: String(row[10] || '')
       })).filter((item) => item.id);
       entries.sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
       return output({ success: true, data: entries });
@@ -4955,13 +4983,87 @@ function doGet(e) {
       const sheet = getEntriesSheet(ss);
       const lastRow = sheet.getLastRow();
       if (lastRow < 2) return output({ success: true, data: [] });
-      const rows = sheet.getRange(2, 1, lastRow - 1, 9).getValues();
+      const rows = sheet.getRange(2, 1, lastRow - 1, ENTRY_HEADERS.length).getValues();
       const entries = rows.filter((row) => row[0]).map((row) => ({
         id: String(row[0] || ''), memberId: String(row[1] || ''), memberName: String(row[2] || ''),
         bookId: row[3] || '', bookTitle: String(row[4] || ''), pages: Number(row[5]) || 0,
-        date: row[6] || '', ts: Number(row[7]) || 0
+        date: row[6] || '', ts: Number(row[7]) || 0,
+        author: String(row[8] || ''), idea: String(row[9] || ''), image: String(row[10] || '')
       }));
       return output({ success: true, data: entries });
+    }
+
+    if (action === 'archiveWeekEntries') {
+      const sheet = getEntriesSheet(ss);
+      const archive = getWeekArchiveSheet(ss);
+      const weekNo = Number(data.weekNo) || 0;
+      const weekStart = String(data.weekStart || '');
+      const weekEnd = String(data.weekEnd || '');
+      if (!weekNo || !weekStart || !weekEnd) throw new Error('بيانات الأسبوع غير مكتملة');
+      const archivedLast = archive.getLastRow();
+      if (archivedLast >= 2) {
+        const existing = archive.getRange(2, 2, archivedLast - 1, 1).getDisplayValues();
+        if (existing.some((row) => Number(row[0]) === weekNo)) {
+          return output({ success: true, archived: 0, message: 'الأسبوع مؤرشف مسبقًا' });
+        }
+      }
+      const lastRow = sheet.getLastRow();
+      if (lastRow < 2) return output({ success: true, archived: 0, message: 'لا توجد قراءات هذا الأسبوع' });
+      const rows = sheet.getRange(2, 1, lastRow - 1, ENTRY_HEADERS.length).getValues();
+      const now = Date.now();
+      const by = String(data.by || 'مشرف');
+      let archived = 0;
+      rows.forEach((row) => {
+        const date = String(row[6] || '').slice(0, 10);
+        if (!date || date < weekStart || date > weekEnd) return;
+        archive.appendRow([
+          `wa-${weekNo}-${row[0] || archived}`, weekNo, weekStart, weekEnd,
+          String(row[1] || ''), String(row[2] || ''), row[3] || '', String(row[4] || ''),
+          String(row[8] || ''), String(row[9] || ''), String(row[10] || ''),
+          Number(row[5]) || 0, date, Number(row[7]) || 0, now, by
+        ]);
+        archived += 1;
+      });
+      return output({ success: true, archived, message: `تم أرشفة ${archived} قراءة للأسبوع ${weekNo}` });
+    }
+
+    if (action === 'getWeekArchive') {
+      const sheet = getWeekArchiveSheet(ss);
+      const lastRow = sheet.getLastRow();
+      if (lastRow < 2) return output({ success: true, data: [] });
+      const rows = sheet.getRange(2, 1, lastRow - 1, WEEK_ARCHIVE_HEADERS.length).getValues();
+      const list = rows.filter((row) => row[0]).map((row) => ({
+        id: String(row[0] || ''), weekNo: Number(row[1]) || 0,
+        weekStart: String(row[2] || ''), weekEnd: String(row[3] || ''),
+        memberId: String(row[4] || ''), memberName: String(row[5] || ''),
+        bookId: row[6] || '', bookTitle: String(row[7] || ''),
+        author: String(row[8] || ''), idea: String(row[9] || ''), image: String(row[10] || ''),
+        pages: Number(row[11]) || 0, date: String(row[12] || ''), archivedAt: Number(row[14]) || 0
+      }));
+      return output({ success: true, data: list });
+    }
+
+    if (action === 'deleteAllWeekArchives') {
+      const sheet = getWeekArchiveSheet(ss);
+      const lastRow = sheet.getLastRow();
+      if (lastRow >= 2) sheet.deleteRows(2, lastRow - 1);
+      return output({ success: true, message: 'تم حذف أرشيف قراءات الأسابيع' });
+    }
+
+    if (action === 'clearCurrentWeekEntries') {
+      const sheet = getEntriesSheet(ss);
+      const weekStart = String(data.weekStart || '');
+      const weekEnd = String(data.weekEnd || '');
+      if (!weekStart || !weekEnd) throw new Error('تحديد الأسبوع مطلوب');
+      const lastRow = sheet.getLastRow();
+      if (lastRow < 2) return output({ success: true, removed: 0, message: 'لا توجد قراءات هذا الأسبوع' });
+      const rows = sheet.getRange(2, 1, lastRow - 1, ENTRY_HEADERS.length).getValues();
+      let removed = 0;
+      for (let i = rows.length - 1; i >= 0; i -= 1) {
+        const date = String(rows[i][6] || '').slice(0, 10);
+        if (date && date >= weekStart && date <= weekEnd) { sheet.deleteRow(i + 2); removed += 1; }
+      }
+      return output({ success: true, removed, message: `تم حذف ${removed} قراءة لهذا الأسبوع فقط` });
     }
 
     if (action === 'getWeekState') {
@@ -5633,6 +5735,7 @@ const SHEET_NAME_ALIASES = {
   'التقارير الأسبوعية': ['التقارير', 'تقارير أسبوعية', 'التقرير الأسبوعي', 'weekly reports'],
   'الملفات الشخصية': ['الملف الشخصي', 'ملفات شخصية', 'profiles', 'الملفات'],
   'سجلات القراءة': ['سجلات', 'سجل القراءة', 'entries', 'القراءات'],
+  'أرشيف قراءات الأسابيع': ['أرشيف القراءات', 'أرشيف الأسابيع', 'week archive'],
   'استشارات الأعضاء': ['الاستشارات', 'استشارات', 'consultations'],
   'الإعجابات': ['الاعجابات', 'اعجابات', 'likes', 'الإعجاب'],
   'كتبي الخاصة': ['كتب خاصة', 'مكتبتي', 'personal books', 'الكتب الخاصة'],
@@ -5645,7 +5748,7 @@ const SHEET_NAME_ALIASES = {
 const SHEET_ORDER = [
   'الأعضاء', 'الملفات الشخصية', 'طلبات الانضمام', 'استشارات الأعضاء',
   'المكتبة', 'تصنيفات المكتبة', 'تقييمات الكتب',
-  'مكتبات الأعضاء', 'كتبي الخاصة', 'سجلات القراءة',
+  'مكتبات الأعضاء', 'كتبي الخاصة', 'سجلات القراءة', 'أرشيف قراءات الأسابيع',
   'الاقتباسات', 'مختارات الاقتباسات', 'المقالات', 'ملخصات الأعضاء', 'القوائم القرائية',
   'النوافذ القرائية', 'اللقاءات', 'أرشيف النادي', 'التقارير الأسبوعية', 'الإعجابات'
 ];
@@ -5923,14 +6026,15 @@ function repairSheetHeaders(ss) {
   apply(MEETINGS_SHEET, ['id', 'title', 'description', 'date', 'time', 'location', 'image', 'createdAt', 'createdBy', 'imagePosX', 'imagePosY', 'imageScale']);
   apply(RECORDED_MEETINGS_SHEET, ['id', 'title', 'description', 'recordedAt', 'speaker', 'views', 'duration', 'videoUrl', 'image', 'createdAt', 'createdBy', 'deletedAt', 'deletedBy', 'type', 'location', 'images']);
   apply(SELECTION_QUOTES_SHEET, ['id', 'text', 'book', 'bookAuthor', 'authorName', 'createdAt', 'createdBy', 'deletedAt', 'deletedBy', 'image', 'quoteId']);
-  apply(BOOK_SUMMARIES_SHEET, ['id', 'memberId', 'memberName', 'bookTitle', 'bookAuthor', 'summary', 'createdAt', 'deletedAt', 'deletedBy']);
+  apply(BOOK_SUMMARIES_SHEET, ['id', 'memberId', 'memberName', 'bookTitle', 'bookAuthor', 'summary', 'createdAt', 'deletedAt', 'deletedBy', 'pdfUrl']);
   apply(READING_LISTS_SHEET, ['id', 'title', 'description', 'books', 'cover', 'createdAt', 'createdBy', 'deletedAt', 'deletedBy']);
   apply(WEEKLY_REPORTS_SHEET, ['id', 'weekNo', 'weekStart', 'weekEnd', 'image', 'createdAt', 'createdBy', 'deletedAt', 'deletedBy', 'title', 'pages', 'participants', 'notes']);
   apply(LIKES_SHEET, ['type', 'targetId', 'memberId', 'memberName', 'createdAt']);
   apply(PERSONAL_BOOKS_SHEET, ['memberId', 'memberName', 'bookId', 'title', 'author', 'pages', 'coverColor', 'pdfUrl', 'createdAt', 'coverColor2', 'coverImage']);
   apply(READING_TIPS_SHEET, ['id', 'title', 'body', 'image', 'createdAt', 'createdBy', 'deletedAt', 'deletedBy']);
   apply(CONSULTATIONS_SHEET, ['id', 'memberId', 'memberName', 'question', 'askedAt', 'answer', 'answeredById', 'answeredBy', 'answeredAt']);
-  apply(ENTRIES_SHEET, ['id', 'memberId', 'memberName', 'bookId', 'bookTitle', 'pages', 'date', 'createdAt']);
+  apply(ENTRIES_SHEET, ENTRY_HEADERS);
+  apply(WEEK_ARCHIVE_SHEET, WEEK_ARCHIVE_HEADERS);
   apply(PROFILES_SHEET, ['memberId', 'name', 'role', 'joined', 'goal', 'lastWeekPages', 'notifications']);
   apply(BOOK_RATINGS_SHEET, ['id', 'bookId', 'memberId', 'memberName', 'rating', 'review', 'createdAt']);
   apply(LIBRARY_CATEGORIES_SHEET, ['category', 'deletedAt', 'deletedBy', 'booksSnapshot']);
@@ -6039,6 +6143,11 @@ function setupJaleesSheets() {
   step(ENTRIES_SHEET, () => {
     const entries = getEntriesSheet(ss);
     return entries.getMaxColumns() + ' عمود';
+  });
+
+  step(WEEK_ARCHIVE_SHEET, () => {
+    const archive = getWeekArchiveSheet(ss);
+    return archive.getMaxColumns() + ' عمود';
   });
 
   step(CONSULTATIONS_SHEET, () => {
