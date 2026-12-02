@@ -3395,16 +3395,59 @@ textarea::placeholder { color: #A9B1AC; }
 .weekly-rank-bar i { display:block; height:100%; border-radius:999px; background:linear-gradient(90deg,#D8B47A,#A67E45); }
 .weekly-rank-pages { font-size:11px; font-weight:850; color:var(--gold-700); text-align:end; }
 .weekly-rank-pages small { font-size:7.5px; font-weight:600; color:var(--muted); }
+#weekly-print-report { display:none; }
 @media print {
-  body * { visibility: hidden !important; }
-  #sheet-root, #sheet-root * { visibility: visible !important; }
-  #sheet-root { position: absolute !important; inset: 0 !important; width: 100% !important; }
-  .sheet-backdrop, .sheet-grabber, .sheet-head-actions, .weekly-print-wrap, .sheet-back, .sheet-close { display: none !important; }
-  .sheet { transform: none !important; box-shadow: none !important; }
-  .weekly-table { overflow: visible !important; }
-  .weekly-table-head, .weekly-table-row { min-width: 0 !important; grid-template-columns:20px minmax(80px,1.5fr) repeat(6,minmax(38px,1fr)) !important; }
-  .weekly-table-head span:first-child, .weekly-table-head span:nth-child(2),
-  .weekly-table-row .weekly-rank-num, .weekly-table-row .weekly-table-name { position:static !important; }
+  @page { size:A4 portrait; margin:9mm 10mm; }
+  html, body { background:#F8F5EE !important; margin:0 !important; }
+  body > *:not(#weekly-print-report) { display:none !important; }
+  #weekly-print-report { display:block !important; direction:rtl; color:#1E3A2B; font-family:'IBM Plex Sans Arabic',Tahoma,Arial,sans-serif; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .print-report { width:100%; margin:0 auto; }
+  .print-brand { display:flex; align-items:center; gap:10px; padding:0 0 8px; }
+  .print-logo { width:38px; height:38px; object-fit:contain; }
+  .print-brand-copy { display:grid; gap:1px; }
+  .print-brand-copy strong { font-size:12px; font-weight:850; color:#1E3A2B; }
+  .print-brand-copy span { font-size:8px; color:#7A827B; }
+  .print-brand-week { margin-inline-start:auto; font-size:9px; font-weight:800; color:#9A7440; border:1px solid rgba(197,155,99,.5); background:rgba(197,155,99,.12); padding:4px 9px; border-radius:999px; }
+  .print-gold-rule { height:2px; border-radius:2px; background:linear-gradient(90deg,#C59B63,#EFE2C6,#C59B63); margin-bottom:12px; }
+  .print-kicker { display:flex; align-items:center; gap:8px; margin:0 0 8px; font-size:12px; font-weight:850; color:#1E3A2B; }
+  .print-dash { width:24px; height:3px; border-radius:2px; background:#C59B63; }
+  .print-hero { position:relative; overflow:hidden; background:linear-gradient(145deg,#123026,#1E3A2B 55%,#2C5340); border:1px solid rgba(227,195,147,.28); border-radius:16px; padding:20px 18px 18px; text-align:center; color:#F8F5EE; margin-bottom:14px; }
+  .print-hero:after { content:""; position:absolute; width:150px; height:150px; border-radius:50%; background:radial-gradient(circle,rgba(197,155,99,.16),transparent 70%); inset-inline-end:-40px; inset-block-start:-60px; }
+  .print-hero-eyebrow { position:relative; font-size:8px; font-weight:800; letter-spacing:.6px; color:#E3C393; margin-bottom:6px; }
+  .print-hero h1 { position:relative; font-size:21px; font-weight:850; margin:0 0 10px; line-height:1.5; letter-spacing:-.2px; }
+  .print-week-chip { position:relative; display:inline-block; padding:5px 14px; border-radius:999px; background:rgba(227,195,147,.16); border:1px solid rgba(227,195,147,.4); color:#F3D9A6; font-size:13px; font-weight:800; }
+  .print-date { position:relative; font-size:9px; color:rgba(248,245,238,.72); margin-top:8px; }
+  .print-lead { display:flex; align-items:center; justify-content:space-between; font-size:10px; font-weight:850; color:#1E3A2B; margin:0 0 7px; }
+  .print-lead span { font-size:8px; font-weight:700; color:#7A827B; }
+  .print-podium { display:grid; grid-template-columns:repeat(3,1fr); gap:9px; direction:ltr; }
+  .print-podium-card { position:relative; direction:rtl; display:grid; justify-items:center; gap:4px; padding:11px 6px 9px; border-radius:14px; background:#fff; border:1px solid #E3E0D6; text-align:center; }
+  .print-podium-card.place-1 { background:linear-gradient(160deg,#FFF9EC,#F4E3BE); border-color:#C59B63; }
+  .print-place { position:absolute; inset-block-start:-7px; width:18px; height:18px; border-radius:50%; background:#8C9A9A; color:#fff; font-size:9px; font-weight:850; display:grid; place-items:center; }
+  .print-podium-card.place-1 .print-place { background:#C59B63; }
+  .print-podium-avatar { width:36px; height:36px; border-radius:50%; display:grid; place-items:center; background:#2C5340; color:#fff; font-size:15px; font-weight:850; border:2px solid rgba(255,255,255,.9); }
+  .print-podium-card.place-1 .print-podium-avatar { background:#C59B63; }
+  .print-podium-card b { font-size:10px; font-weight:800; color:#1E3A2B; line-height:1.35; }
+  .print-pages { font-size:7.5px; color:#7A827B; }
+  .print-pages strong { font-size:15px; font-weight:850; color:#9A7440; }
+  .print-section-head { display:flex; align-items:end; justify-content:space-between; gap:8px; border-bottom:1px solid #E3E0D6; padding-bottom:6px; margin:14px 0 8px; }
+  .print-section-head h2 { margin:0; font-size:11px; font-weight:850; color:#1E3A2B; }
+  .print-section-head span { font-size:8px; color:#7A827B; }
+  .print-table { width:100%; border-collapse:separate; border-spacing:0 3px; table-layout:fixed; font-size:9px; font-variant-numeric:tabular-nums; }
+  .print-table thead { display:table-header-group; }
+  .print-table th { background:#173227; color:rgba(248,245,238,.92); padding:7px 3px; font-size:8px; font-weight:800; text-align:center; white-space:nowrap; }
+  .print-table td { background:#fff; padding:6px 3px; text-align:center; color:#1E3A2B; border-top:1px solid #EFEDE5; border-bottom:1px solid #EFEDE5; white-space:nowrap; }
+  .print-table tr { page-break-inside:avoid; break-inside:avoid; }
+  .print-table th:first-child, .print-table td:first-child { width:6%; }
+  .print-table th:nth-child(2), .print-table td:nth-child(2) { width:27%; }
+  .print-table td.print-name { text-align:right; white-space:normal; }
+  .print-rank span { width:18px; height:18px; border-radius:6px; background:rgba(197,155,99,.16); color:#9A7440; display:grid; place-items:center; font-size:8px; font-weight:850; }
+  .print-avatar { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; background:#E7EEE9; color:#1E3A2B; font-size:9px; font-weight:800; margin-inline-end:6px; }
+  .print-table tbody tr:nth-child(odd) td { background:#FBF8F1; }
+  .print-table tbody tr.is-top td { background:#FFF8EA; }
+  .print-table td.print-total, .print-table td.print-average { background:#E7EEE9; border-radius:6px; font-weight:800; }
+  .print-table tr.is-top td.print-total, .print-table tr.is-top td.print-average { background:#EFE4C8; color:#9A7440; }
+  .print-foot { display:flex; align-items:center; justify-content:space-between; border-top:2px solid #C59B63; padding-top:7px; margin-top:10px; font-size:8px; color:#7A827B; }
+  .print-foot span:first-child { font-weight:800; color:#1E3A2B; }
 }
 @media (max-width: 600px) {
   .weekly-board-head { padding:14px 12px 16px; }
@@ -3417,10 +3460,14 @@ textarea::placeholder { color: #A9B1AC; }
   .weekly-podium-item { padding:10px 5px 9px; }
   .weekly-podium-avatar { width:32px; height:32px; font-size:12px; }
   .weekly-podium-item b { font-size:8.5px; }
-  .weekly-table { --rank-col:22px; overflow-x:auto; }
-  .weekly-table-head, .weekly-table-row { grid-template-columns:22px minmax(120px,1.4fr) repeat(6,minmax(42px,.8fr)); min-width:480px; gap:2px; font-size:8px; }
-  .weekly-table-name { font-size:8.5px; }
-  .weekly-table-cell { font-size:8px; }
+  .weekly-table { --rank-col:20px; --sticky-pad:6px; overflow-x:auto; }
+  .weekly-table-head, .weekly-table-row { grid-template-columns:20px minmax(78px,1.3fr) repeat(6,minmax(30px,1fr)); min-width:0; width:100%; gap:1px; font-size:7px; padding-inline:6px; }
+  .weekly-table-head span { white-space:normal; line-height:1.2; }
+  .weekly-table-row { padding:7px 6px; }
+  .weekly-table-name { font-size:8px; gap:4px; }
+  .weekly-table-name i { width:18px; height:18px; font-size:8px; }
+  .weekly-table-cell { font-size:7.5px; }
+  .weekly-table-cell.strong { font-size:8.5px; }
 }
 .reading-log-list { display:grid; gap:6px; margin-top:12px; }
 .reading-log-item { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 11px; border-radius:12px; background:var(--white); border:1px solid var(--line); }
@@ -3441,6 +3488,8 @@ textarea::placeholder { color: #A9B1AC; }
 .activity-icon-card { display:grid; justify-items:center; gap:7px; padding:14px 8px; border-radius:16px; border:1px solid rgba(197,155,99,.3); background:linear-gradient(160deg,#fff,#F8F5EE); cursor:pointer; font-family:inherit; text-align:center; box-shadow:0 8px 18px rgba(30,58,43,.07); transition:transform .15s ease,box-shadow .15s ease; }
 .activity-join-link { display:block; text-align:center; padding:7px 6px; border-radius:10px; background:rgba(37,211,102,.12); border:1px solid rgba(37,211,102,.3); color:#128C4A; font-size:8px; font-weight:800; text-decoration:none; }
 .activity-join-link:hover { background:rgba(37,211,102,.2); }
+.club-program-card { position:relative; }
+.activity-join-card { position:absolute; inset-inline-start:8px; inset-block-end:7px; padding:3px 9px; font-size:7px; }
 .competition-icon-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
 .competition-icon-wrap { display:grid; gap:6px; }
 .competition-icon-card { display:grid; justify-items:center; gap:7px; padding:10px; border-radius:16px; border:1px solid rgba(197,155,99,.3); background:var(--white); cursor:pointer; font-family:inherit; text-align:center; box-shadow:0 8px 18px rgba(30,58,43,.07); }
@@ -3459,6 +3508,10 @@ textarea::placeholder { color: #A9B1AC; }
 .activity-icon-card strong { font-size:9.5px; font-weight:800; color:var(--green-700); line-height:1.5; }
 .activity-icon-card small { font-size:7.5px; color:var(--muted); }
 .book-summary-pdf { margin-bottom:8px; }
+.book-summary-media { margin:8px 0; border-radius:10px; overflow:hidden; border:1px solid var(--line); background:var(--paper-2); }
+.book-summary-media img { display:block; width:100%; max-height:220px; object-fit:cover; }
+.book-summary-share { color:var(--gold-700); background:rgba(197,155,99,.12); border:1px solid rgba(197,155,99,.3); }
+.book-summary-share:hover { background:rgba(197,155,99,.24); transform:translateY(-1px); }
 .weekly-table { --rank-col:26px; --sticky-pad:9px; display:grid; gap:4px; overflow-x:auto; -webkit-overflow-scrolling:touch; }
 .weekly-table-head, .weekly-table-row { display:grid; grid-template-columns:26px minmax(120px,1.5fr) repeat(6,minmax(54px,1fr)); min-width:520px; align-items:center; gap:4px; }
 .weekly-table-head { padding:8px 9px; border-radius:10px; background:linear-gradient(145deg,#1E3A2B,#2C5340); color:rgba(248,245,238,.85); font-size:7.5px; font-weight:800; text-align:center; }
@@ -3479,7 +3532,9 @@ textarea::placeholder { color: #A9B1AC; }
 .weekly-inline-pages { margin-inline-start:6px; padding:2px 7px; border-radius:999px; background:rgba(197,155,99,.16); color:var(--gold-700); font-size:8.5px; font-weight:850; }
 .weekly-table-cell { text-align:center; white-space:nowrap; font-variant-numeric:tabular-nums; font-size:9.5px; font-weight:700; color:var(--green-700); }
 .weekly-table-cell.strong { font-size:11px; font-weight:850; color:var(--gold-700); }
-.weekly-week-archives { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+.weekly-week-archives { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 0; }
+.weekly-archive-title { flex-basis:100%; display:flex; align-items:center; gap:5px; font-size:9px; font-weight:800; color:var(--gold-700); margin-bottom:2px; }
+.weekly-archive-title .ic { width:14px; height:14px; }
 .weekly-archive-chip { display:inline-flex; align-items:center; gap:5px; padding:6px 10px; border-radius:999px; border:1px solid rgba(197,155,99,.4); background:rgba(197,155,99,.12); color:var(--gold-700); font-family:inherit; font-size:8.5px; font-weight:800; cursor:pointer; }
 .weekly-archive-chip .ic { width:13px; height:13px; }
 .weekly-archive-chip:hover { background:rgba(197,155,99,.22); }

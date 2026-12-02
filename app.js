@@ -66,6 +66,7 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbykj8VcIZXP6ljg
 const CLUB_BOOKS_URL = 'https://script.google.com/macros/s/AKfycbykj8VcIZXP6ljg-W0O0qeP1OHVhO7Y_jp9ReJy0i8KswPrQCDHAgtixCfCGz_6a6n-iA/exec';
 // رابط الانضمام للبرامج — سيُستبدل برابط المجموعة المخصص عند توفّره.
 const PROGRAM_WHATSAPP_URL = 'https://wa.me/966545946169';
+const BORROW_FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLScHrKbemhFGiuFSsefHbG8oGibBdYMtDrEQVfufg-e9L0r0dA/viewform';
 const QUOTES_SHEET_URL = CLUB_BOOKS_URL;
 // Authentication and member moderation belong to the main member backend,
 // not the legacy club-books endpoint.
@@ -84,7 +85,7 @@ const MAIN_API_ACTIONS = new Set([
   'getBookSummaries', 'saveBookSummary', 'deleteBookSummary',
   'getReadingLists', 'saveReadingList', 'deleteReadingList',
   'getSelectionQuotes', 'toggleSelectionQuote', 'deleteAllSelectionQuotes', 'deleteAllReadingTips', 'saveSelectionWindow',
-  'getAllEntries', 'getWeekArchive', 'archiveWeekEntries', 'deleteAllWeekArchives', 'clearCurrentWeekEntries', 'deleteWeeklyEntry', 'getWeekState', 'saveWeekState', 'getArticleComments', 'saveArticleComment',
+  'getAllEntries', 'getWeekArchive', 'archiveWeekEntries', 'startNewWeek', 'deleteAllWeekArchives', 'clearCurrentWeekEntries', 'deleteWeeklyEntry', 'getWeekState', 'saveWeekState', 'getArticleComments', 'saveArticleComment',
   'saveSelectionImagesToDrive', 'uploadImagesToDrive',
   'getWeeklyReports', 'saveWeeklyReport', 'deleteWeeklyReport', 'deleteAllWeeklyReports',
   'describeSpreadsheet', 'organizeSheets', 'dedupeClubBooks', 'getLikes', 'toggleLike',
@@ -3345,11 +3346,11 @@ function libraryBookCardHTML(book) {
         </button>
         ${inLibrary ? '<span class="book-in-my-library">في مكتبتي</span>' : ''}
         ${book.pdfUrl ? '<span class="book-pdf-badge">PDF</span>' : ''}
-        ${isClubBook && borrowableEnabled(book) ? '<span class="book-borrow-badge book-borrow-badge-sm">متاح للاستعارة</span>' : ''}
+        ${isClubBook && borrowableEnabled(book) ? `<a class="book-borrow-badge book-borrow-badge-sm" href="${BORROW_FORM_URL}" target="_blank" rel="noopener noreferrer" aria-label="قابل للاستعارة">متاح للاستعارة</a>` : ''}
       </div>
       ${(isSupervisor() && isClubBook) || !isGuest() ? `<div class="book-shelf-actions">
         ${!isGuest() ? `<button class="book-shelf-rate" type="button" data-action="rate-book" data-id="${esc(book.id)}">قيّم</button>` : ''}
-        ${isSupervisor() && isClubBook ? `<button class="book-shelf-edit" type="button" data-action="edit-club-book" data-id="${esc(book.id)}" aria-label="تعديل الكتاب"><svg class="ic"><use href="#i-edit"/></svg></button><button class="book-shelf-delete" type="button" data-action="delete-club-book" data-id="${esc(book.id)}" aria-label="حذف الكتاب"><svg class="ic"><use href="#i-trash"/></svg></button>${borrowableEnabled(book) ? `<a class="book-shelf-borrow" href="https://docs.google.com/forms/d/e/1FAIpQLScHrKbemhFGiuFSsefHbG8oGibBdYMtDrEQVfufg-e9L0r0dA/viewform" target="_blank" rel="noopener noreferrer" aria-label="قابل للاستعارة"><svg class="ic"><use href="#i-book"/></svg></a>` : ''}` : ''}
+        ${isSupervisor() && isClubBook ? `<button class="book-shelf-edit" type="button" data-action="edit-club-book" data-id="${esc(book.id)}" aria-label="تعديل الكتاب"><svg class="ic"><use href="#i-edit"/></svg></button><button class="book-shelf-delete" type="button" data-action="delete-club-book" data-id="${esc(book.id)}" aria-label="حذف الكتاب"><svg class="ic"><use href="#i-trash"/></svg></button>${borrowableEnabled(book) ? `<a class="book-shelf-borrow" href="${BORROW_FORM_URL}" target="_blank" rel="noopener noreferrer" aria-label="قابل للاستعارة"><svg class="ic"><use href="#i-book"/></svg></a>` : ''}` : ''}
       </div>` : ''}
     </article>`;
 }
@@ -4557,7 +4558,7 @@ function openBookSheet(id) {
       </div>
     </section>
     ${progress}
-    <div class="book-detail-actions">${mainAction}${secondaryAction}${book.pdfUrl ? `<a class="btn btn-ghost btn-block book-pdf-open" href="${esc(book.pdfUrl)}" target="_blank" rel="noopener noreferrer"><svg class="ic"><use href="#i-article"/></svg> فتح ملف الكتاب (PDF)</a>` : ''}${isClubBook && borrowableEnabled(book) ? `<span class="book-borrow-badge">متاح للاستعارة</span>` : ''}${isSupervisor() && isClubBook ? `<button class="btn btn-ghost btn-block book-admin-edit" type="button" data-action="edit-club-book" data-id="${esc(book.id)}"><svg class="ic"><use href="#i-edit"/></svg> تعديل بيانات الكتاب</button>` : ''}${isSupervisor() && isClubBook && borrowableEnabled(book) ? `<a class="btn btn-gold btn-block book-borrow-open" href="https://docs.google.com/forms/d/e/1FAIpQLScHrKbemhFGiuFSsefHbG8oGibBdYMtDrEQVfufg-e9L0r0dA/viewform" target="_blank" rel="noopener noreferrer"><svg class="ic"><use href="#i-book"/></svg> قابل للاستعارة</a>` : ''}</div>
+    <div class="book-detail-actions">${mainAction}${secondaryAction}${book.pdfUrl ? `<a class="btn btn-ghost btn-block book-pdf-open" href="${esc(book.pdfUrl)}" target="_blank" rel="noopener noreferrer"><svg class="ic"><use href="#i-article"/></svg> فتح ملف الكتاب (PDF)</a>` : ''}${isClubBook && borrowableEnabled(book) ? `<a class="book-borrow-badge" href="${BORROW_FORM_URL}" target="_blank" rel="noopener noreferrer" aria-label="قابل للاستعارة">متاح للاستعارة</a>` : ''}${isSupervisor() && isClubBook ? `<button class="btn btn-ghost btn-block book-admin-edit" type="button" data-action="edit-club-book" data-id="${esc(book.id)}"><svg class="ic"><use href="#i-edit"/></svg> تعديل بيانات الكتاب</button>` : ''}${isSupervisor() && isClubBook && borrowableEnabled(book) ? `<a class="btn btn-gold btn-block book-borrow-open" href="${BORROW_FORM_URL}" target="_blank" rel="noopener noreferrer"><svg class="ic"><use href="#i-book"/></svg> قابل للاستعارة</a>` : ''}</div>
     <div class="book-detail-tabs" role="tablist" aria-label="تفاصيل الكتاب">
       <button class="active" type="button" data-book-panel="details" role="tab" aria-selected="true">تفاصيل الكتاب</button>
       <button type="button" data-book-panel="reviews" role="tab" aria-selected="false">تقييمات ومراجعات <span>${toAr(ratings.length)}</span></button>
@@ -6609,6 +6610,8 @@ async function renderClubActivitiesSheet(root) {
     const row = overrides[item.id] || null;
     const title = (row && row.title) || item.title;
     const details = (row && row.details) || item.details;
+    const joinUrl = (row && Array.isArray(row.items) && row.items.length)
+      ? (parseActivityItem(row.items[0]).whatsapp || PROGRAM_WHATSAPP_URL) : PROGRAM_WHATSAPP_URL;
     return `
       <article class="club-program-card" role="button" tabindex="0" data-activity="${esc(item.id)}">
         <span class="club-program-index">${toAr(index + 1)}</span>
@@ -6617,6 +6620,7 @@ async function renderClubActivitiesSheet(root) {
           <h3>${esc(title)}</h3>
           <p>${esc(details)}</p>
         </div>
+        ${item.id === 'offline-3' ? `<a class="activity-join-link activity-join-card" href="${esc(joinUrl)}" target="_blank" rel="noopener noreferrer" data-join-program>انضم</a>` : ''}
         <svg class="ic"><use href="#i-chevron-left"/></svg>
       </article>`;
   };
@@ -6675,6 +6679,16 @@ async function renderClubActivitiesSheet(root) {
     card.addEventListener('click', open);
     card.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
+    });
+  });
+
+  host.querySelectorAll('[data-join-program]').forEach((link) => {
+    link.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      closeSheet();
+      toast('تم فتح رابط الانضمام إلى البرنامج', 'check');
+      window.open(link.href, '_blank', 'noopener,noreferrer');
     });
   });
 
@@ -6763,7 +6777,7 @@ function openActivityDetails(item, row) {
                 <strong>${esc(name)}</strong>
                 <small>اضغط للتفاصيل</small>
               </button>
-              <a class="activity-join-link" href="${esc(program.whatsapp || PROGRAM_WHATSAPP_URL)}" target="_blank" rel="noopener noreferrer">انضم إلى البرنامج</a>
+              ${item.id === 'offline-3' ? `<a class="activity-join-link" href="${esc(program.whatsapp || PROGRAM_WHATSAPP_URL)}" target="_blank" rel="noopener noreferrer" data-action="join-reading-program">انضم</a>` : ''}
             </div>`;
           }).join('')}
         </div>` : ''}
@@ -7311,10 +7325,12 @@ async function loadBookSummaries(container) {
           </div>
           <h3 class="ar-title">${esc(item.bookTitle || 'كتاب')}</h3>
           ${item.bookAuthor ? `<p class="book-summary-author">${esc(item.bookAuthor)}</p>` : ''}
+          ${item.image ? `<div class="book-summary-media"><img src="${esc(imageThumb(item.image, 900))}" alt="صورة ملخص ${esc(item.bookTitle || 'كتاب')}" loading="lazy"></div>` : ''}
           ${item.summary ? `<div class="book-summary-excerpt">${esc(item.summary)}</div>` : ''}
           ${item.pdfUrl ? `<a class="btn btn-ghost btn-sm book-summary-pdf" href="${esc(item.pdfUrl)}" target="_blank" rel="noopener noreferrer"><svg class="ic"><use href="#i-article"/></svg> قراءة الملخص PDF</a>` : ''}
           <div class="ar-bottomline">
             <div class="ar-meta"><b>${esc(item.memberName || 'عضو جليس')}</b></div>
+            <button class="ar-save book-summary-share" type="button" data-action="share-book-summary" data-id="${esc(item.id)}" aria-label="مشاركة الملخص"><svg class="ic"><use href="#i-share"/></svg></button>
             ${isSupervisor() ? `<button class="ar-save book-summary-delete" type="button" data-action="delete-book-summary" data-id="${esc(item.id)}" aria-label="حذف الملخص"><svg class="ic"><use href="#i-trash"/></svg></button>` : ''}
           </div>
         </article>`;
@@ -7359,12 +7375,34 @@ function openBookSummaryComposer() {
         <textarea class="input" id="summary-text" rows="10" maxlength="10000" placeholder="اكتب ملخصك للكتاب: الفكرة الأساسية وما أعجبك فيه…"></textarea>
       </div>
       <div class="field">
+        <label for="summary-image">صورة الملخص / غلاف الكتاب (اختياري)</label>
+        <label class="meeting-upload" for="summary-image"><svg class="ic"><use href="#i-article"/></svg><span>اختر صورة للملخص</span></label>
+        <input id="summary-image" class="meeting-file-input" type="file" accept="image/*">
+        <div id="summary-image-preview" class="meeting-image-preview-wrap" hidden><img alt="معاينة صورة الملخص"></div>
+      </div>
+      <div class="field">
         <label for="summary-pdf">ملخص PDF (اختياري)</label>
         <input class="input" id="summary-pdf" type="file" accept="application/pdf,.pdf">
         <small class="meeting-image-status" id="summary-pdf-status">اكتب ملخصًا أو أرفق ملف PDF — واحد منهما على الأقل.</small>
       </div>
       <button class="btn btn-gold btn-block" type="submit"><svg class="ic"><use href="#i-send"/></svg> نشر الملخص</button>
     </form>`, (root) => {
+    let imageData = '';
+    const imageInput = root.querySelector('#summary-image');
+    const previewWrap = root.querySelector('#summary-image-preview');
+    const previewImg = previewWrap ? previewWrap.querySelector('img') : null;
+    if (imageInput) imageInput.addEventListener('change', async () => {
+      const file = imageInput.files && imageInput.files[0];
+      if (!file) return;
+      try {
+        imageData = await prepareUploadImage(file);
+        if (previewImg) previewImg.src = imageData;
+        if (previewWrap) previewWrap.hidden = false;
+      } catch (error) {
+        imageData = '';
+        toast(error.message || 'تعذر قراءة الصورة', 'info');
+      }
+    });
     root.querySelector('#book-summary-form').addEventListener('submit', async (event) => {
       event.preventDefault();
       const bookTitle = root.querySelector('#summary-book-title').value.trim();
@@ -7394,6 +7432,7 @@ function openBookSummaryComposer() {
         bookAuthor: root.querySelector('#summary-book-author').value.trim(),
         summary,
         pdfUrl,
+        image: imageData,
         createdAt: Date.now()
       });
       if (!result || result.success !== true) { toast(cleanServerError(result, 'تعذر نشر الملخص'), 'info'); return; }
@@ -7725,8 +7764,8 @@ function weeklyEntryCardHTML(entry, source = 'entries', weekNo = '') {
 function openWeekParticipantsSheet() {
   openSheet(`
     ${sheetHead('مشاركو هذا الأسبوع', 'جاهزون لترحيل بياناتهم إلى الأسبوع الجديد', { back: true })}
-    <div class="weekly-week-archives"><span class="muted sm">جارٍ تحميل الأرشيف…</span></div>
-    <div class="weekly-entry-list"><p class="deleted-items-loading">جارٍ التحميل…</p></div>`, null, { backTo: openWeekLeaderboardSheet });
+    <div class="weekly-entry-list"><p class="deleted-items-loading">جارٍ التحميل…</p></div>
+    <div class="weekly-week-archives"><span class="muted sm">جارٍ تحميل الأرشيف…</span></div>`, null, { backTo: openWeekLeaderboardSheet });
   const render = async () => {
     const anchor = await weekAnchor();
     const ws = toISO(startOfWeek(fromISO(anchor.date)));
@@ -7746,7 +7785,7 @@ function openWeekParticipantsSheet() {
       const rows = await loadWeekArchive();
       const weeks = [...new Set(rows.map((r) => Number(r.weekNo) || 0))].filter(Boolean).sort((a, b) => b - a);
       archiveBox.innerHTML = weeks.length
-        ? weeks.map((week) => `<button class="weekly-archive-chip" type="button" data-action="open-week-archive" data-week="${week}"><svg class="ic"><use href="#i-library"/></svg> بيانات الأسبوع ${toAr(week)}</button>`).join('')
+        ? `<div class="weekly-archive-title"><svg class="ic"><use href="#i-library"/></svg> أرشيف بيانات الأعضاء</div>` + weeks.map((week) => `<button class="weekly-archive-chip" type="button" data-action="open-week-archive" data-week="${week}">بيانات الأسبوع ${toAr(week)}</button>`).join('')
         : '<span class="muted sm">لا توجد أسابيع مؤرشفة بعد</span>';
     }
   };
@@ -7767,6 +7806,82 @@ function openWeekArchiveSheet(weekNo) {
     const sub = root.querySelector('.sheet-head p');
     if (sub) sub.textContent = `${toAr(rows.length)} قراءة مؤرشفة`;
   })();
+}
+
+function buildWeeklyPrintReport() {
+  const board = document.querySelector('.weekly-board');
+  if (!board) return '';
+  const weekNo = toAr(Number((board.querySelector('.weekly-week-number strong') || {}).textContent) || 205);
+  const hijriDate = new Intl.DateTimeFormat('ar-u-ca-islamic-umalqura-nu-arab', {
+    weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric'
+  }).format(new Date());
+  const podium = [...board.querySelectorAll('.weekly-podium-item')].map((card) => {
+    const place = Number((card.className.match(/place-(\d+)/) || [])[1]) || 0;
+    return {
+      place,
+      avatar: (card.querySelector('.weekly-podium-avatar') || {}).textContent || 'ج',
+      name: (card.querySelector('b') || {}).textContent || '',
+      pages: (card.querySelector('.weekly-podium-pages strong') || {}).textContent || '0'
+    };
+  });
+  const head = [...(board.querySelectorAll('.weekly-table-head span') || [])].map((s) => s.textContent.trim());
+  const rows = [...board.querySelectorAll('.weekly-table-row')].map((row) => {
+    const cells = [...row.children].map((c) => c.textContent.trim());
+    const nameCell = row.querySelector('.weekly-table-name b');
+    return {
+      rank: cells[0] || '',
+      name: nameCell ? nameCell.textContent.trim() : (cells[1] || ''),
+      values: cells.slice(2, 8),
+      top: row.classList.contains('top')
+    };
+  });
+  const th = head.map((label) => `<th>${esc(label)}</th>`).join('');
+  const tr = rows.map((row, i) => `
+    <tr class="${i < 3 ? 'is-top' : ''}">
+      <td class="print-rank"><span>${esc(row.rank)}</span></td>
+      <td class="print-name"><span class="print-avatar">${esc((row.name || 'ج').trim().charAt(0))}</span><span>${esc(row.name)}</span></td>
+      ${row.values.map((v, j) => `<td class="${j === 4 ? 'print-total' : (j === 5 ? 'print-average' : '')}">${esc(v)}</td>`).join('')}
+    </tr>`).join('');
+  return `
+    <div class="print-report">
+      <header class="print-brand">
+        <img class="print-logo" src="logo-dark.png" alt="شعار جليس">
+        <div class="print-brand-copy">
+          <strong>نادي جليس القرائي</strong>
+          <span>مساحة ثقافية تجمع محبي القراءة</span>
+        </div>
+        <div class="print-brand-week">الأسبوع ${weekNo}</div>
+      </header>
+      <div class="print-gold-rule"></div>
+      <div class="print-kicker"><span class="print-dash"></span><span>قائمة الاسبوع</span></div>
+      <div class="print-hero">
+        <div class="print-hero-eyebrow">التقرير الأسبوعي</div>
+        <h1>تقرير قراءة أعضاء نادي جليس</h1>
+        <div class="print-week-chip">الاسبوع القرائي ${weekNo}</div>
+        <div class="print-date">${esc(hijriDate)}</div>
+      </div>
+      <div class="print-lead">لوحة المتصدرين <span>${toAr(podium.length)} أعضاء</span></div>
+      <div class="print-podium">
+        ${podium.map((p) => `<div class="print-podium-card place-${p.place}${p.place === 1 ? ' is-first' : ''}">
+          <span class="print-place">${toAr(p.place)}</span>
+          <span class="print-podium-avatar">${esc(p.avatar)}</span>
+          <b>${esc(p.name)}</b>
+          <span class="print-pages"><strong>${esc(p.pages)}</strong> صفحة</span>
+        </div>`).join('')}
+      </div>
+      <div class="print-section-head">
+        <h2>الترتيب الكامل</h2>
+        <span>تقرير قراءة الأعضاء · ${toAr(rows.length)} عضوًا</span>
+      </div>
+      <table class="print-table">
+        <thead><tr>${th}</tr></thead>
+        <tbody>${tr}</tbody>
+      </table>
+      <footer class="print-foot">
+        <span>نادي جليس القرائي</span>
+        <span>مخطط توضيحي - ${toAr(rows.length)} عضوًا</span>
+      </footer>
+    </div>`;
 }
 
 const ENTRIES_CACHE_KEY = 'jalees-entries-cache-v1';
@@ -9992,7 +10107,21 @@ async function handleGlobalClick(event) {
       openWeekLeaderboardSheet();
       break;
     case 'print-weekly-report': {
+      const previous = document.getElementById('weekly-print-report');
+      if (previous) previous.remove();
+      const html = buildWeeklyPrintReport();
+      if (!html) { toast('افتح قائمة الاسبوع أولًا', 'info'); break; }
+      const host = document.createElement('div');
+      host.id = 'weekly-print-report';
+      host.innerHTML = html;
+      document.body.appendChild(host);
+      const cleanup = () => {
+        window.removeEventListener('afterprint', cleanup);
+        host.remove();
+      };
+      window.addEventListener('afterprint', cleanup, { once: true });
       window.print();
+      setTimeout(cleanup, 2000);
       break;
     }
     case 'reset-week-data': {
@@ -10082,6 +10211,39 @@ async function handleGlobalClick(event) {
       toast('تم نسخ رابط الصفحة', 'check');
       break;
     }
+    case 'join-reading-program': {
+      event.preventDefault();
+      const href = actionEl.getAttribute('href') || PROGRAM_WHATSAPP_URL;
+      closeSheet();
+      toast('تم فتح رابط الانضمام إلى البرنامج', 'check');
+      window.open(href, '_blank', 'noopener,noreferrer');
+      break;
+    }
+    case 'share-book-summary': {
+      const card = actionEl.closest('.book-summary-row');
+      const title = card && card.querySelector('.ar-title') ? card.querySelector('.ar-title').textContent.trim() : 'ملخص كتاب';
+      const author = card && card.querySelector('.book-summary-author') ? card.querySelector('.book-summary-author').textContent.trim() : '';
+      const url = location.href.split('?')[0] + '?sheet=summaries';
+      const text = `ملخص كتاب: ${title}${author ? ' — ' + author : ''}\n${url}`;
+      const payload = { title: `ملخص: ${title}`, text, url };
+      const imgEl = card && card.querySelector('.book-summary-media img');
+      if (imgEl && imgEl.src && navigator.share) {
+        try {
+          const blob = await (await fetch(imgEl.src)).blob();
+          const file = new File([blob], 'book-summary.jpg', { type: blob.type || 'image/jpeg' });
+          if (!navigator.canShare || navigator.canShare({ files: [file] })) payload.files = [file];
+        } catch (e) { /* المشاركة بالنص تبقى متاحة */ }
+      }
+      try {
+        if (navigator.share) await navigator.share(payload);
+        else await copyText(text);
+        toast('تمت مشاركة الملخص', 'share');
+      } catch (e) {
+        try { await copyText(text); toast('تم نسخ نص المشاركة', 'share'); }
+        catch (e2) { toast('تعذرت المشاركة', 'info'); }
+      }
+      break;
+    }
     case 'start-new-week': {
       if (!isSupervisor()) { toast('غير مصرح', 'info'); break; }
       openConfirm({
@@ -10090,24 +10252,40 @@ async function handleGlobalClick(event) {
         confirmLabel: 'نعم، ابدأ الأسبوع الجديد',
         danger: false,
         onConfirm: async () => {
-          const anchor = await weekAnchor();
-          const nextNumber = (anchor.number || 205) + 1;
-          const by = (currentMember && currentMember.name) || 'مشرف';
-          const archivedStart = toISO(startOfWeek(fromISO(anchor.date)));
-          const archivedEnd = toISO(addDays(fromISO(archivedStart), 6));
-          const archived = await cloudRequest('archiveWeekEntries', {
-            weekNo: anchor.number || 205, weekStart: archivedStart, weekEnd: archivedEnd, by
-          });
-          if (!archived || archived.success !== true) {
-            toast('تعذر أرشفة قراءات الأسبوع، لم يتم التجديد', 'info');
+          const validation = await cloudRequest('validateSession');
+          if (!validation || validation.success !== true || !validation.member) {
+            toast('انتهت الجلسة، سجّل الدخول من جديد ثم حاول', 'info');
             return;
           }
+          const serverRole = String(validation.member.role || '').toLowerCase();
+          if (serverRole !== 'supervisor' && serverRole !== 'admin') {
+            toast('الجلسة الحالية ليست مشرفًا — سجّل الدخول بحساب المشرف', 'info');
+            return;
+          }
+          const anchor = await weekAnchor();
+          const result = await cloudRequest('startNewWeek', {
+            weekNo: anchor.number || 205, by: (currentMember && currentMember.name) || 'مشرف'
+          });
+          if (!result || result.success !== true) {
+            const code = result && result.code;
+            const raw = String((result && result.error) || '');
+            if (code === 'NOT_SUPERVISOR') toast('بدء الأسبوع الجديد متاح للمشرفين فقط', 'info');
+            else if (code === 'NO_SESSION') toast('انتهت الجلسة، سجّل الدخول من جديد', 'info');
+            else if (code === 'WEEK_STATE_MISSING') toast('لم أجد حالة الأسبوع الحالي في الخادم', 'info');
+            else if (code === 'WEEK_STATE_CONFLICT' || code === 'WEEK_NUMBER_MISSING') toast(raw || 'رقم الأسبوع غير متطابق، أعد فتح الصفحة', 'info');
+            else if (code === 'ARCHIVE_FAILED') toast('تعذر أرشفة بيانات المشاركين: ' + raw, 'info');
+            else if (/timeout|abort|fetch|network/i.test(raw)) toast('تعذر الاتصال بالخادم، حاول مرة أخرى', 'info');
+            else toast(raw || 'تعذر بدء الأسبوع الجديد', 'info');
+            return;
+          }
+          const nextNumber = result.nextWeekNo || (anchor.number || 205) + 1;
+          const nextDate = result.nextWeekStart || toISO(startOfWeek());
           clearWeekArchiveCache();
           try {
-            localStorage.setItem(WEEK_ANCHOR_KEY, JSON.stringify({ date: toISO(startOfWeek()), number: nextNumber }));
+            localStorage.setItem(WEEK_ANCHOR_KEY, JSON.stringify({ date: nextDate, number: nextNumber }));
+            localStorage.removeItem(ENTRIES_CACHE_KEY);
           } catch (e) {}
-          await cloudRequest('saveWeekState', { date: toISO(startOfWeek()), number: nextNumber, by });
-          toast('تم بدء الأسبوع الجديد', 'check');
+          toast(result.message || `تم أرشفة الأسبوع ${anchor.number} وبدء الأسبوع ${nextNumber}`, 'check');
           closeSheet();
           setTimeout(() => openWeekLeaderboardSheet(), 340);
         }
@@ -10138,7 +10316,7 @@ async function handleGlobalClick(event) {
         <div class="activity-detail">
           ${program.image ? `<img class="activity-program-image" src="${esc(imageThumb(program.image, 900))}" alt="${esc(name)}">` : ''}
           ${program.details && program.details !== program.title ? `<p class="activity-detail-text" style="white-space:pre-wrap">${esc(program.details)}</p>` : ''}
-          <a class="activity-join-link" href="${esc(program.whatsapp || PROGRAM_WHATSAPP_URL)}" target="_blank" rel="noopener noreferrer">انضم إلى البرنامج</a>
+          ${item && item.id === 'offline-3' ? `<a class="activity-join-link" href="${esc(program.whatsapp || PROGRAM_WHATSAPP_URL)}" target="_blank" rel="noopener noreferrer" data-action="join-reading-program">انضم</a>` : ''}
         </div>`, null, { backTo: () => openActivityDetails(item || CLUB_ACTIVITY_GROUPS[0].items[0], row || null) });
       break;
     }

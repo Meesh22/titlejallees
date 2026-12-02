@@ -638,10 +638,11 @@ function getArticleCommentsSheet(ss) {
 
 function getBookSummariesSheet(ss) {
   const sheet = getDataSheet(ss, BOOK_SUMMARIES_SHEET, [
-    'id', 'memberId', 'memberName', 'bookTitle', 'bookAuthor', 'summary', 'createdAt', 'deletedAt', 'deletedBy', 'pdfUrl'
+    'id', 'memberId', 'memberName', 'bookTitle', 'bookAuthor', 'summary', 'createdAt', 'deletedAt', 'deletedBy', 'pdfUrl', 'image'
   ]);
-  if (sheet.getMaxColumns() < 10) sheet.insertColumnsAfter(sheet.getMaxColumns(), 10 - sheet.getMaxColumns());
+  if (sheet.getMaxColumns() < 11) sheet.insertColumnsAfter(sheet.getMaxColumns(), 11 - sheet.getMaxColumns());
   if (!sheet.getRange(1, 10).getValue()) sheet.getRange(1, 10).setValue('pdfUrl');
+  if (!sheet.getRange(1, 11).getValue()) sheet.getRange(1, 11).setValue('image');
   return sheet;
 }
 
@@ -1114,7 +1115,7 @@ const ADMIN_API_ACTIONS = new Set([
   'deleteSelectionImage', 'shareSelectionFolder', 'getSelectionFolders', 'setSelectionFolder',
   'moveSelectionImage', 'moveAllSelectionImages', 'deleteAllSelectionQuotes', 'deleteAllReadingTips',
   'saveSelectionImagesToDrive', 'uploadImagesToDrive', 'deleteAllEntries', 'resetWeekState',
-  'archiveWeekEntries', 'deleteAllWeekArchives', 'clearCurrentWeekEntries', 'deleteWeeklyEntry'
+  'archiveWeekEntries', 'startNewWeek', 'deleteAllWeekArchives', 'clearCurrentWeekEntries', 'deleteWeeklyEntry'
 ]);
 const CONSULTANT_API_ACTIONS = new Set(['answerConsultation']);
 const MEMBER_BOUND_ACTIONS = new Set([
@@ -1452,9 +1453,7 @@ function sendPushNotification(ss, type, title, body, link) {
       const provider = (['resend', 'brevo', 'mailjet'].indexOf(originalChannel) >= 0)
         ? originalChannel
         : ((settings.emailProvider && settings.emailProvider !== 'email') ? settings.emailProvider : 'email');
-      const logo = getMailLogo();
       const html = '<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;line-height:1.9;color:#1E3A2B">'
-        + (logo ? mailLogoHtml() : '')
         + '<p style="color:#8C532D;font-size:11px;margin:0 0 6px">نادي جليس</p>'
         + '<h2 style="margin:0 0 10px">' + String(title || 'جليس') + '</h2>'
         + '<p>' + String(body || '') + '</p>'
@@ -1487,20 +1486,12 @@ function sendPushNotification(ss, type, title, body, link) {
       if (provider === 'mailjet' && settings.mailjetPublic && settings.mailjetPrivate && settings.mailjetFrom) {
         const auth = Utilities.base64Encode(settings.mailjetPublic + ':' + settings.mailjetPrivate);
         const message = {
-          From: { Email: settings.mailjetFrom, Name: 'نادي جليس · منطقة القصيم' },
+          From: { Email: settings.mailjetFrom, Name: 'نادي جليس' },
           To: [{ Email: MAIL_FROM }],
           Subject: 'جليس | ' + String(title || 'تنبيه جديد').slice(0, 80),
           TextPart: plain,
           HTMLPart: html
         };
-        if (logo) {
-          message.InlinedAttachments = [{
-            ContentType: 'image/png',
-            Filename: MAIL_LOGO_NAME,
-            Base64Content: logo.base64,
-            ContentID: MAIL_LOGO_CID
-          }];
-        }
         const res = UrlFetchApp.fetch('https://api.mailjet.com/v3.1/send', {
           method: 'post', contentType: 'application/json',
           headers: { Authorization: 'Basic ' + auth },
@@ -1513,7 +1504,6 @@ function sendPushNotification(ss, type, title, body, link) {
         return { sent: true, channel: 'email', detail: 'أُرسل عبر Mailjet' };
       }
       const opts = { to: MAIL_FROM, subject: 'جليس | ' + String(title || 'تنبيه جديد').slice(0, 80), body: plain, htmlBody: html };
-      if (logo) opts.inlineImages = { [MAIL_LOGO_CID]: Utilities.newBlob(logo.bytes, 'image/png', MAIL_LOGO_NAME) };
       try { MailApp.sendEmail(opts); } catch (firstError) { MailApp.sendEmail({ to: MAIL_FROM, subject: opts.subject, body: plain, htmlBody: html }); }
       return { sent: true, channel: 'email', detail: 'أُرسل إلى بريد النادي' };
     }
@@ -2199,28 +2189,18 @@ function mailLogoHtml() {
 function sendViaMailjet(settings, to, subject, intro, code, name) {
   if (!settings || !settings.mailjetPublic || !settings.mailjetPrivate || !settings.mailjetFrom) return false;
   const auth = Utilities.base64Encode(settings.mailjetPublic + ':' + settings.mailjetPrivate);
-  const logo = getMailLogo();
   const message = {
-    From: { Email: settings.mailjetFrom, Name: 'نادي جليس · منطقة القصيم' },
+    From: { Email: settings.mailjetFrom, Name: 'نادي جليس' },
     To: [{ Email: to, Name: name || 'عضو جليس' }],
     Subject: subject,
     Headers: { 'Reply-To': MAIL_REPLY },
     TextPart: 'نادي جليس\n\nمرحباً ' + name + '،\n' + intro + '\n\nرمزك: ' + code + '\n\nالرمز صالح لمدة ١٥ دقيقة.',
     HTMLPart: '<div dir="rtl" style="font-family:Arial,Tahoma,sans-serif;font-size:15px;line-height:1.9;color:#1E3A2B">'
-      + (logo ? mailLogoHtml() : '')
       + '<p>مرحباً ' + name + '،</p><p>' + intro + '</p>'
       + '<p style="font-size:26px;letter-spacing:8px;font-weight:bold;color:#8C532D">' + code + '</p>'
       + '<p>الرمز صالح لمدة ١٥ دقيقة.</p>'
       + '<p style="color:#5F6B64">نادي جليس</p></div>'
   };
-  if (logo) {
-    message.InlinedAttachments = [{
-      ContentType: 'image/png',
-      Filename: MAIL_LOGO_NAME,
-      Base64Content: logo.base64,
-      ContentID: MAIL_LOGO_CID
-    }];
-  }
   const res = UrlFetchApp.fetch('https://api.mailjet.com/v3.1/send', {
     method: 'post',
     contentType: 'application/json',
@@ -2266,9 +2246,7 @@ function sendCodeEmail(email, name, code, subject, intro) {
     '',
     'الرمز صالح لمدة ١٥ دقيقة. إذا لم تطلب هذا الرمز، تجاهله.'
   ].join('\n');
-  const logo = getMailLogo();
   const htmlBody = `<div dir="rtl" style="font-family:Arial,Tahoma,sans-serif;font-size:15px;line-height:1.9;color:#1E3A2B">
-      ${logo ? mailLogoHtml() : ''}
       <p>مرحباً ${name}،</p>
       <p>${intro}</p>
       <p style="font-size:26px;letter-spacing:8px;font-weight:bold;color:#8C532D">${code}</p>
@@ -2294,9 +2272,6 @@ function sendCodeEmail(email, name, code, subject, intro) {
     const opts = { ...base };
     if (bcc) opts.bcc = bcc;
     if (withFrom) opts.from = MAIL_FROM;
-    if (logo) {
-      opts.inlineImages = { [MAIL_LOGO_CID]: Utilities.newBlob(logo.bytes, 'image/png', MAIL_LOGO_NAME) };
-    }
     return opts;
   };
 
@@ -3128,7 +3103,7 @@ function doPost(e) {
       sheet.appendRow([
         summaryId, memberId, safeSheetValue(data.memberName || ''), safeSheetValue(data.bookTitle || ''),
         safeSheetValue(data.bookAuthor || ''), safeSheetValue(summaryText), data.createdAt || Date.now(), '', '',
-        pdfUrl ? storePdf(pdfUrl, 'summary') : ''
+        pdfUrl ? storePdf(pdfUrl, 'summary') : '', storeImage(data.image, 'summary')
       ]);
       try {
         notifySupervisors(
@@ -4993,6 +4968,73 @@ function doGet(e) {
       return output({ success: true, data: entries });
     }
 
+    if (action === 'startNewWeek') {
+      /* خطوة واحدة ذرية: أرشفة قراءات الأسبوع الحالي ثم تقديم رقم الأسبوع
+         لا تُقدَّم الحالة إلا بعد نجاح الأرشفة، وإعادة المحاولة لا تُكرّر الصفوف */
+      const memberId = String(data.authenticatedMemberId || '').trim();
+      if (!memberId) return output({ success: false, code: 'NO_SESSION', error: 'انتهت الجلسة، سجّل الدخول من جديد' });
+      if (!isSupervisorMemberId(ss, memberId)) return output({ success: false, code: 'NOT_SUPERVISOR', error: 'بدء الأسبوع الجديد متاح للمشرفين فقط' });
+      const expectedWeekNo = Number(data.weekNo) || 0;
+      if (!expectedWeekNo) return output({ success: false, code: 'WEEK_NUMBER_MISSING', error: 'لم أستلم رقم الأسبوع الحالي' });
+      const props = PropertiesService.getScriptProperties();
+      let state = null;
+      try { state = JSON.parse(props.getProperty('JALEES_WEEK_STATE') || 'null'); } catch (error) { state = null; }
+      const currentWeekNo = Number(state && state.number) || 0;
+      const currentWeekStart = String((state && state.date) || '').slice(0, 10);
+      if (!currentWeekNo || !/^\d{4}-\d{2}-\d{2}$/.test(currentWeekStart)) {
+        return output({ success: false, code: 'WEEK_STATE_MISSING', error: 'لم أجد حالة الأسبوع الحالي في الخادم' });
+      }
+      if (currentWeekNo !== expectedWeekNo && currentWeekNo !== expectedWeekNo + 1) {
+        return output({ success: false, code: 'WEEK_STATE_CONFLICT', error: `رقم الأسبوع في الخادم (${currentWeekNo}) لا يطابق المعروض (${expectedWeekNo})` });
+      }
+      if (currentWeekNo === expectedWeekNo + 1) {
+        return output({ success: true, code: 'WEEK_ALREADY_ADVANCED', weekNo: currentWeekNo, nextWeekNo: currentWeekNo, archived: 0, message: 'الأسبوع الجديد بدأ بالفعل' });
+      }
+      const startMs = new Date(currentWeekStart + 'T00:00:00').getTime();
+      if (!Number.isFinite(startMs)) return output({ success: false, code: 'WEEK_STATE_MISSING', error: 'تاريخ الأسبوع الحالي غير صالح' });
+      const pad = (n) => String(n).padStart(2, '0');
+      const fmt = (ms) => { const d = new Date(ms); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+      const weekEnd = fmt(startMs + 6 * 24 * 60 * 60 * 1000);
+      const nextNo = currentWeekNo + 1;
+      const nextDate = fmt(startMs + 7 * 24 * 60 * 60 * 1000);
+      const by = String(data.by || 'مشرف');
+      try {
+        const entries = getEntriesSheet(ss);
+        const archive = getWeekArchiveSheet(ss);
+        const lastRow = entries.getLastRow();
+        const entryRows = lastRow >= 2 ? entries.getRange(2, 1, lastRow - 1, ENTRY_HEADERS.length).getValues() : [];
+        const archivedIds = new Set();
+        const archivedLast = archive.getLastRow();
+        if (archivedLast >= 2) {
+          archive.getRange(2, 1, archivedLast - 1, 1).getDisplayValues().forEach((r) => archivedIds.add(String(r[0] || '')));
+        }
+        const now = Date.now();
+        const newRows = [];
+        entryRows.forEach((row) => {
+          const date = String(row[6] || '').slice(0, 10);
+          if (!date || date < currentWeekStart || date > weekEnd) return;
+          const entryId = String(row[0] || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60);
+          const id = `wa-${currentWeekNo}-${entryId}`;
+          if (!entryId || archivedIds.has(id)) return;
+          archivedIds.add(id);
+          newRows.push([
+            id, currentWeekNo, currentWeekStart, weekEnd,
+            String(row[1] || ''), String(row[2] || ''), row[3] || '', String(row[4] || ''),
+            String(row[8] || ''), String(row[9] || ''), String(row[10] || ''),
+            Number(row[5]) || 0, date, Number(row[7]) || 0, now, by
+          ]);
+        });
+        if (newRows.length) {
+          const targetRow = Math.max(2, archive.getLastRow() + 1);
+          archive.getRange(targetRow, 1, newRows.length, WEEK_ARCHIVE_HEADERS.length).setValues(newRows);
+        }
+        props.setProperty('JALEES_WEEK_STATE', JSON.stringify({ date: nextDate, number: nextNo, by }));
+        return output({ success: true, archived: newRows.length, weekNo: currentWeekNo, nextWeekNo: nextNo, nextWeekStart: nextDate, message: `تم أرشفة ${newRows.length} قراءة للأسبوع ${currentWeekNo} وبدء الأسبوع ${nextNo}` });
+      } catch (error) {
+        return output({ success: false, code: 'ARCHIVE_FAILED', error: String(error && error.message ? error.message : error) });
+      }
+    }
+
     if (action === 'archiveWeekEntries') {
       const sheet = getEntriesSheet(ss);
       const archive = getWeekArchiveSheet(ss);
@@ -5000,31 +5042,36 @@ function doGet(e) {
       const weekStart = String(data.weekStart || '');
       const weekEnd = String(data.weekEnd || '');
       if (!weekNo || !weekStart || !weekEnd) throw new Error('بيانات الأسبوع غير مكتملة');
+      const archivedIds = new Set();
       const archivedLast = archive.getLastRow();
       if (archivedLast >= 2) {
-        const existing = archive.getRange(2, 2, archivedLast - 1, 1).getDisplayValues();
-        if (existing.some((row) => Number(row[0]) === weekNo)) {
-          return output({ success: true, archived: 0, message: 'الأسبوع مؤرشف مسبقًا' });
-        }
+        archive.getRange(2, 1, archivedLast - 1, 1).getDisplayValues().forEach((r) => archivedIds.add(String(r[0] || '')));
       }
       const lastRow = sheet.getLastRow();
       if (lastRow < 2) return output({ success: true, archived: 0, message: 'لا توجد قراءات هذا الأسبوع' });
       const rows = sheet.getRange(2, 1, lastRow - 1, ENTRY_HEADERS.length).getValues();
       const now = Date.now();
       const by = String(data.by || 'مشرف');
-      let archived = 0;
+      const newRows = [];
       rows.forEach((row) => {
         const date = String(row[6] || '').slice(0, 10);
         if (!date || date < weekStart || date > weekEnd) return;
-        archive.appendRow([
-          `wa-${weekNo}-${row[0] || archived}`, weekNo, weekStart, weekEnd,
+        const entryId = String(row[0] || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60);
+        const id = `wa-${weekNo}-${entryId}`;
+        if (!entryId || archivedIds.has(id)) return;
+        archivedIds.add(id);
+        newRows.push([
+          id, weekNo, weekStart, weekEnd,
           String(row[1] || ''), String(row[2] || ''), row[3] || '', String(row[4] || ''),
           String(row[8] || ''), String(row[9] || ''), String(row[10] || ''),
           Number(row[5]) || 0, date, Number(row[7]) || 0, now, by
         ]);
-        archived += 1;
       });
-      return output({ success: true, archived, message: `تم أرشفة ${archived} قراءة للأسبوع ${weekNo}` });
+      if (newRows.length) {
+        const targetRow = Math.max(2, archive.getLastRow() + 1);
+        archive.getRange(targetRow, 1, newRows.length, WEEK_ARCHIVE_HEADERS.length).setValues(newRows);
+      }
+      return output({ success: true, archived: newRows.length, message: `تم أرشفة ${newRows.length} قراءة للأسبوع ${weekNo}` });
     }
 
     if (action === 'getWeekArchive') {
@@ -5146,11 +5193,11 @@ function doGet(e) {
       const sheet = getBookSummariesSheet(ss);
       const lastRow = sheet.getLastRow();
       if (lastRow < 2) return output({ success: true, data: [] });
-      const rows = sheet.getRange(2, 1, lastRow - 1, 10).getValues();
+      const rows = sheet.getRange(2, 1, lastRow - 1, 11).getValues();
       const summaries = rows.filter(row => row[0] && !row[7]).map(row => ({
         id: String(row[0] || ''), memberId: String(row[1] || ''), memberName: String(row[2] || ''),
         bookTitle: String(row[3] || ''), bookAuthor: String(row[4] || ''),
-        summary: String(row[5] || ''), createdAt: row[6], pdfUrl: String(row[9] || '')
+        summary: String(row[5] || ''), createdAt: row[6], pdfUrl: String(row[9] || ''), image: String(row[10] || '')
       }));
       summaries.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
       return output({ success: true, data: summaries });
@@ -6044,7 +6091,7 @@ function repairSheetHeaders(ss) {
   apply(MEETINGS_SHEET, ['id', 'title', 'description', 'date', 'time', 'location', 'image', 'createdAt', 'createdBy', 'imagePosX', 'imagePosY', 'imageScale']);
   apply(RECORDED_MEETINGS_SHEET, ['id', 'title', 'description', 'recordedAt', 'speaker', 'views', 'duration', 'videoUrl', 'image', 'createdAt', 'createdBy', 'deletedAt', 'deletedBy', 'type', 'location', 'images']);
   apply(SELECTION_QUOTES_SHEET, ['id', 'text', 'book', 'bookAuthor', 'authorName', 'createdAt', 'createdBy', 'deletedAt', 'deletedBy', 'image', 'quoteId']);
-  apply(BOOK_SUMMARIES_SHEET, ['id', 'memberId', 'memberName', 'bookTitle', 'bookAuthor', 'summary', 'createdAt', 'deletedAt', 'deletedBy', 'pdfUrl']);
+  apply(BOOK_SUMMARIES_SHEET, ['id', 'memberId', 'memberName', 'bookTitle', 'bookAuthor', 'summary', 'createdAt', 'deletedAt', 'deletedBy', 'pdfUrl', 'image']);
   apply(READING_LISTS_SHEET, ['id', 'title', 'description', 'books', 'cover', 'createdAt', 'createdBy', 'deletedAt', 'deletedBy']);
   apply(WEEKLY_REPORTS_SHEET, ['id', 'weekNo', 'weekStart', 'weekEnd', 'image', 'createdAt', 'createdBy', 'deletedAt', 'deletedBy', 'title', 'pages', 'participants', 'notes']);
   apply(LIKES_SHEET, ['type', 'targetId', 'memberId', 'memberName', 'createdAt']);
