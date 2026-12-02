@@ -3484,7 +3484,10 @@ textarea::placeholder { color: #A9B1AC; }
 .weekly-archive-chip .ic { width:13px; height:13px; }
 .weekly-archive-chip:hover { background:rgba(197,155,99,.22); }
 .weekly-entry-list { display:grid; gap:8px; }
-.weekly-entry-card { display:flex; gap:9px; padding:9px; border-radius:12px; background:var(--white); border:1px solid var(--line); }
+.weekly-entry-card { position:relative; display:flex; gap:9px; padding:9px; border-radius:12px; background:var(--white); border:1px solid var(--line); }
+.weekly-entry-delete { position:absolute; inset-inline-start:8px; inset-block-start:8px; width:24px; height:24px; display:grid; place-items:center; padding:0; border-radius:8px; border:1px solid rgba(227,100,100,.4); background:rgba(227,100,100,.1); color:#B45A5A; cursor:pointer; }
+.weekly-entry-delete .ic { width:13px; height:13px; }
+.weekly-entry-delete:hover { background:rgba(227,100,100,.2); }
 .weekly-entry-media { flex:none; width:48px; height:64px; border-radius:8px; overflow:hidden; background:var(--paper-2); }
 .weekly-entry-media img { width:100%; height:100%; object-fit:cover; }
 .weekly-entry-body { min-width:0; display:grid; gap:3px; }

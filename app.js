@@ -84,7 +84,7 @@ const MAIN_API_ACTIONS = new Set([
   'getBookSummaries', 'saveBookSummary', 'deleteBookSummary',
   'getReadingLists', 'saveReadingList', 'deleteReadingList',
   'getSelectionQuotes', 'toggleSelectionQuote', 'deleteAllSelectionQuotes', 'deleteAllReadingTips', 'saveSelectionWindow',
-  'getAllEntries', 'getWeekArchive', 'archiveWeekEntries', 'deleteAllWeekArchives', 'clearCurrentWeekEntries', 'getWeekState', 'saveWeekState', 'getArticleComments', 'saveArticleComment',
+  'getAllEntries', 'getWeekArchive', 'archiveWeekEntries', 'deleteAllWeekArchives', 'clearCurrentWeekEntries', 'deleteWeeklyEntry', 'getWeekState', 'saveWeekState', 'getArticleComments', 'saveArticleComment',
   'saveSelectionImagesToDrive', 'uploadImagesToDrive',
   'getWeeklyReports', 'saveWeeklyReport', 'deleteWeeklyReport', 'deleteAllWeeklyReports',
   'describeSpreadsheet', 'organizeSheets', 'dedupeClubBooks', 'getLikes', 'toggleLike',
@@ -7633,7 +7633,7 @@ async function openWeekLeaderboardSheet() {
         ${isSupervisor() ? `<button class="weekly-new-week weekly-prev-week" type="button" data-action="previous-week">الرجوع للاسبوع الماضي</button>` : ''}
         <div class="weekly-week-number"><strong>${weekNum}</strong><span>الأسبوع القرائي</span></div>
         <h3>تقرير قراءة أعضاء نادي جليس الاسبوعي</h3>
-        <p>يُحدَّث تلقائيًا من سجل قراءات الأعضاء</p>
+        <p>يُحدَّث من البيانات التي ينقلها المشرف عند بدء أسبوع جديد</p>
       </div>
       <div class="weekly-loading"><p class="deleted-items-loading">جارٍ تحميل الترتيب…</p></div>
     </div>`, null, { backTo: openWeeklyReportSheet });
@@ -7645,12 +7645,8 @@ async function openWeekLeaderboardSheet() {
     const weekStarts = [0, -1, -2, -3].map((o) => toISO(startOfWeek(addDays(fromISO(openWeekStart), o * 7))));
     const weekNumbers = [weekNum, weekNum - 1, weekNum - 2, weekNum - 3];
     const members = (approvedMembersCache || []).filter((m) => m && m.name && String(m.role || '').toLowerCase() !== 'friend' && String(m.memberType || '').toLowerCase() !== 'friend');
-    const memberKeys = new Set(members.map((m) => normalizeName(m.name)));
-    const allEntries = await collectAllMemberEntries();
-    const all = allEntries.filter((e) => memberKeys.has(normalizeName(e.memberName || '')));
-    // الأسابيع المنتهية تُقرأ من الأرشيف، والأسبوع المفتوح من سجل القراءة الحيّ
+    // اللوحة تقرأ فقط مما نقله المشرف عبر «بدء أسبوع جديد» — لا قراءات مباشرة من الأعضاء
     const archiveRows = await loadWeekArchive();
-    const archivedStarts = new Set(archiveRows.map((r) => String(r.weekStart || '')));
     const archivedByMember = new Map();
     archiveRows.forEach((r) => {
       const idx = weekStarts.indexOf(String(r.weekStart || ''));
@@ -7659,44 +7655,11 @@ async function openWeekLeaderboardSheet() {
       if (!archivedByMember.has(key)) archivedByMember.set(key, [0, 0, 0, 0]);
       archivedByMember.get(key)[idx] += Number(r.pages || 0);
     });
-    const liveWeekByMember = new Map();
-    const byMember = new Map();
-    all.forEach((e) => {
-      const key = e.memberId || e.memberName;
-      if (!byMember.has(key)) {
-        byMember.set(key, { name: e.memberName, pages: 0, openWeekPages: 0 });
-      }
-      const m = byMember.get(key);
-      const pages = Number(e.pages || 0);
-      m.pages += pages;
-      const ws = toISO(startOfWeek(fromISO(e.date)));
-      if (ws === openWeekStart) {
-        m.openWeekPages += pages;
-        const nameKey = normalizeName(e.memberName || '');
-        liveWeekByMember.set(nameKey, (liveWeekByMember.get(nameKey) || 0) + pages);
-      }
-    });
-    // الترتيب ومنصّة الثلاثة الأوائل كما كانا: قراءة الأسبوع المفتوح، ثم الإجمالي العام
-    const ranked = [...byMember.values()].sort((a, b) => b.openWeekPages - a.openWeekPages || b.pages - a.pages);
     const rows = members.map((m) => {
-      const found = ranked.find((r) => normalizeName(r.name) === normalizeName(m.name));
-      const nameKey = normalizeName(m.name);
-      const archivedWeeks = archivedByMember.get(nameKey) || [0, 0, 0, 0];
-      const weeks = weekStarts.map((ws, i) => {
-        if (i === 0 && !archivedStarts.has(ws)) return liveWeekByMember.get(nameKey) || 0;
-        return archivedWeeks[i] || 0;
-      });
+      const weeks = archivedByMember.get(normalizeName(m.name)) || [0, 0, 0, 0];
       const total = weeks.reduce((sum, pages) => sum + pages, 0);
-      return {
-        name: m.name,
-        pages: found ? found.openWeekPages : 0,
-        allTime: found ? found.pages : 0,
-        weeks,
-        total,
-        average: (total / 4).toFixed(1)
-      };
-    }).sort((a, b) => b.pages - a.pages || b.allTime - a.allTime);
-    const maxPages = rows.length ? Math.max(...rows.map((r) => r.pages), 1) : 1;
+      return { name: m.name, total, weeks, average: (total / 4).toFixed(1) };
+    }).sort((a, b) => b.total - a.total || String(a.name).localeCompare(String(b.name), 'ar'));
     const podiumOrder = rows.length >= 2 ? [rows[1], rows[0], rows[2]].filter(Boolean) : rows;
     const placeOf = (m) => rows.indexOf(m) + 1;
     const root = document.querySelector('#sheet-root');
@@ -7715,7 +7678,7 @@ async function openWeekLeaderboardSheet() {
             return `<div class="weekly-podium-item place-${place}">
               <span class="weekly-podium-avatar">${esc((m.name || 'ج').trim().charAt(0))}</span>
               <b>${esc(m.name)}</b>
-              <span class="weekly-podium-pages"><strong>${m.pages}</strong> صفحة</span>
+              <span class="weekly-podium-pages"><strong>${m.total}</strong> صفحة</span>
             </div>`;
           }).join('')}
         </div>
@@ -7743,7 +7706,7 @@ async function openWeekLeaderboardSheet() {
   })();
 }
 
-function weeklyEntryCardHTML(entry) {
+function weeklyEntryCardHTML(entry, source = 'entries', weekNo = '') {
   const image = entry.image
     ? `<div class="weekly-entry-media"><img src="${esc(entry.image)}" alt="صورة كتاب"></div>`
     : '';
@@ -7755,6 +7718,7 @@ function weeklyEntryCardHTML(entry) {
       ${entry.author ? `<small class="weekly-entry-author">المؤلف: ${esc(entry.author)}</small>` : ''}
       ${entry.idea ? `<p class="weekly-entry-idea">${esc(entry.idea)}</p>` : ''}
     </div>
+    ${isSupervisor() ? `<button class="weekly-entry-delete" type="button" data-action="delete-weekly-entry" data-id="${esc(entry.id)}" data-source="${source}" data-week="${weekNo}" aria-label="حذف القراءة"><svg class="ic"><use href="#i-trash"/></svg></button>` : ''}
   </div>`;
 }
 
@@ -7762,7 +7726,6 @@ function openWeekParticipantsSheet() {
   openSheet(`
     ${sheetHead('مشاركو هذا الأسبوع', 'جاهزون لترحيل بياناتهم إلى الأسبوع الجديد', { back: true })}
     <div class="weekly-week-archives"><span class="muted sm">جارٍ تحميل الأرشيف…</span></div>
-    ${isSupervisor() ? '<div class="sheet-head-actions" style="margin:0 0 8px"><button class="btn btn-sm btn-ghost" type="button" data-action="clear-current-week-list">إخلاء القائمة</button></div>' : ''}
     <div class="weekly-entry-list"><p class="deleted-items-loading">جارٍ التحميل…</p></div>`, null, { backTo: openWeekLeaderboardSheet });
   const render = async () => {
     const anchor = await weekAnchor();
@@ -7773,7 +7736,7 @@ function openWeekParticipantsSheet() {
     const listBox = root && root.querySelector('.weekly-entry-list');
     if (listBox) {
       listBox.innerHTML = entries.length
-        ? entries.map(weeklyEntryCardHTML).join('')
+        ? entries.map((e) => weeklyEntryCardHTML(e, 'entries')).join('')
         : '<p class="muted sm">لا يوجد مشاركون بعد هذا الأسبوع.</p>';
       const sub = root.querySelector('.sheet-head p');
       if (sub) sub.textContent = `جاهزون لترحيل بياناتهم إلى الأسبوع الجديد · ${toAr(entries.length)} تسجيل`;
@@ -7788,26 +7751,6 @@ function openWeekParticipantsSheet() {
     }
   };
   render();
-  const clearBtn = document.querySelector('#sheet-root [data-action="clear-current-week-list"]');
-  if (clearBtn) clearBtn.addEventListener('click', async () => {
-    const anchor = await weekAnchor();
-    const ws = toISO(startOfWeek(fromISO(anchor.date)));
-    const we = toISO(addDays(fromISO(anchor.date), 6));
-    openConfirm({
-      title: 'إخلاء القائمة',
-      text: 'سيتم حذف قراءات هذا الأسبوع فقط من سجل القراءة. الأسابيع المؤرشفة لا تتأثر.',
-      confirmLabel: 'نعم، إخلاء القائمة',
-      danger: true,
-      onConfirm: async () => {
-        const result = await cloudRequest('clearCurrentWeekEntries', { weekStart: ws, weekEnd: we, by: (currentMember && currentMember.name) || 'مشرف' });
-        if (!result || result.success !== true) { toast('تعذر إخلاء القائمة', 'info'); return; }
-        try { localStorage.removeItem(ENTRIES_CACHE_KEY); } catch (e) {}
-        if (state) { state.entries = state.entries.filter((e) => !(e.date >= ws && e.date <= we)); saveState(); }
-        toast('تم إخلاء قائمة هذا الأسبوع', 'check');
-        await render();
-      }
-    });
-  });
 }
 
 function openWeekArchiveSheet(weekNo) {
@@ -7820,7 +7763,7 @@ function openWeekArchiveSheet(weekNo) {
     const root = document.querySelector('#sheet-root');
     const box = root && root.querySelector('.weekly-entry-list');
     if (!box) return;
-    box.innerHTML = rows.length ? rows.map(weeklyEntryCardHTML).join('') : '<p class="muted sm">لا توجد بيانات مؤرشفة لهذا الأسبوع.</p>';
+    box.innerHTML = rows.length ? rows.map((r) => weeklyEntryCardHTML(r, 'archive', week)).join('') : '<p class="muted sm">لا توجد بيانات مؤرشفة لهذا الأسبوع.</p>';
     const sub = root.querySelector('.sheet-head p');
     if (sub) sub.textContent = `${toAr(rows.length)} قراءة مؤرشفة`;
   })();
@@ -10106,6 +10049,30 @@ async function handleGlobalClick(event) {
     }
     case 'open-week-archive': {
       openWeekArchiveSheet(actionEl.dataset.week);
+      break;
+    }
+    case 'delete-weekly-entry': {
+      if (!isSupervisor()) { toast('غير مصرح', 'info'); break; }
+      const entryId = actionEl.dataset.id;
+      const source = actionEl.dataset.source || 'entries';
+      const card = actionEl.closest('.weekly-entry-card');
+      openConfirm({
+        title: 'حذف القراءة',
+        text: 'هل أنت متأكد من الحذف',
+        confirmLabel: 'نعم، حذف',
+        danger: true,
+        onConfirm: async () => {
+          const result = await cloudRequest('deleteWeeklyEntry', {
+            id: entryId, source, weekNo: actionEl.dataset.week || '',
+            by: (currentMember && currentMember.name) || 'مشرف'
+          });
+          if (!result || result.success !== true) { toast('تعذر الحذف', 'info'); return; }
+          if (source === 'archive') clearWeekArchiveCache();
+          else { try { localStorage.removeItem(ENTRIES_CACHE_KEY); } catch (e) {} }
+          toast('تم حذف القراءة', 'trash');
+          if (card) card.remove();
+        }
+      });
       break;
     }
     case 'share-sheet': {

@@ -1114,7 +1114,7 @@ const ADMIN_API_ACTIONS = new Set([
   'deleteSelectionImage', 'shareSelectionFolder', 'getSelectionFolders', 'setSelectionFolder',
   'moveSelectionImage', 'moveAllSelectionImages', 'deleteAllSelectionQuotes', 'deleteAllReadingTips',
   'saveSelectionImagesToDrive', 'uploadImagesToDrive', 'deleteAllEntries', 'resetWeekState',
-  'archiveWeekEntries', 'deleteAllWeekArchives', 'clearCurrentWeekEntries'
+  'archiveWeekEntries', 'deleteAllWeekArchives', 'clearCurrentWeekEntries', 'deleteWeeklyEntry'
 ]);
 const CONSULTANT_API_ACTIONS = new Set(['answerConsultation']);
 const MEMBER_BOUND_ACTIONS = new Set([
@@ -5048,6 +5048,24 @@ function doGet(e) {
       const lastRow = sheet.getLastRow();
       if (lastRow >= 2) sheet.deleteRows(2, lastRow - 1);
       return output({ success: true, message: 'تم حذف أرشيف قراءات الأسابيع' });
+    }
+
+    if (action === 'deleteWeeklyEntry') {
+      const source = String(data.source || '') === 'archive' ? 'archive' : 'entries';
+      const id = String(data.id || '');
+      if (!id) throw new Error('معرّف القراءة مطلوب');
+      const sheet = source === 'archive' ? getWeekArchiveSheet(ss) : getEntriesSheet(ss);
+      const lastRow = sheet.getLastRow();
+      if (lastRow >= 2) {
+        const ids = sheet.getRange(2, 1, lastRow - 1, 1).getDisplayValues();
+        for (let i = ids.length - 1; i >= 0; i -= 1) {
+          if (String(ids[i][0] || '') === id) {
+            sheet.deleteRow(i + 2);
+            return output({ success: true, message: 'تم حذف القراءة' });
+          }
+        }
+      }
+      return output({ success: true, message: 'القراءة غير موجودة' });
     }
 
     if (action === 'clearCurrentWeekEntries') {
