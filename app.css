@@ -3241,23 +3241,54 @@ textarea::placeholder { color: #A9B1AC; }
 /* ---------- ملخصات الكتب ---------- */
 .book-summaries-toolbar {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 11px 13px; margin-bottom: 11px; border-radius: 14px;
-  background: linear-gradient(150deg, #1E3A2B, #2A5240); color: #F8F5EE;
+  padding: 13px 14px; margin-bottom: 12px; border-radius: 16px;
+  background: linear-gradient(150deg, #173227, #1E3A2B 55%, #2C5340);
+  border: 1px solid rgba(227,195,147,.28); color: #F8F5EE;
 }
-.book-summaries-toolbar p { font-size: 8.5px; line-height: 1.7; color: rgba(248, 245, 238, .82); }
-.book-summaries-list { display: grid; gap: 11px; }
-/* ملخصات الكتب تُعرض كالمقالات */
-.book-summary-row { cursor:default; }
-.book-summary-excerpt { color:var(--text); font-size:10px; line-height:1.95; white-space:pre-line; margin-top:2px; }
+.book-summaries-toolbar p { font-size: 9px; font-weight: 600; line-height: 1.8; color: rgba(248, 245, 238, .88); }
+.book-summaries-toolbar .btn { flex: none; border-radius: 999px; font-size: 9px; padding: 7px 13px; }
+.book-summaries-list { display: grid; gap: 12px; }
+.book-summary-row {
+  cursor: default; padding: 15px 16px 12px;
+  border: 1px solid rgba(197,155,99,.36) !important;
+  border-radius: 18px !important;
+  background: linear-gradient(160deg, #FFFDF8, #F8F3E9) !important;
+  box-shadow: 0 6px 18px rgba(30,58,43,.07);
+}
+.book-summary-row .ar-topline { margin-bottom: 6px; }
+.book-summary-row .chip-soft { background: rgba(30,58,43,.08); color: var(--green-700); font-size: 8px; padding: 5px 11px; }
+.summary-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.summary-title-block { min-width: 0; flex: 1; }
+.book-summary-row .ar-title { margin: 4px 0 3px; font: 700 17px/1.6 var(--serif); color: var(--green-800); }
+.book-summary-author { font-size: 9px; color: var(--muted-2); margin: 0 0 8px; }
+.summary-cover { flex: none; width: 78px; }
+.summary-cover img {
+  display:block; width:78px; height:104px; object-fit:cover; border-radius:8px;
+  border:1px solid rgba(197,155,99,.45); box-shadow:0 5px 14px rgba(30,58,43,.18); background:var(--paper-2);
+}
+.book-summary-excerpt {
+  color: var(--text); font-size: 10px; line-height: 2; white-space: pre-line;
+  margin-top: 4px; text-align: justify; text-align-start: right;
+}
+.book-summary-row .ar-bottomline { margin-top: 12px; padding-top: 9px; border-top: 1px solid rgba(197,155,99,.3); }
+.book-summary-row .ar-meta b { font-size: 9px; color: var(--green-700); }
 .book-summary-delete { color:var(--clay); }
 .book-summary-body { display: grid; gap: 5px; justify-items: start; }
 .book-summary-body h4, .book-summary-card h4 { font-size: 12px; font-weight: 800; color: var(--green-700); }
-.book-summary-author { font-size: 8.5px; color: var(--muted-2); }
 .book-summary-text {
   font-size: 9.5px; line-height: 1.95; color: var(--text); white-space: pre-line;
   padding: 10px 12px; border-radius: 12px; background: var(--paper-2); border: 1px solid var(--line);
 }
 .book-summary-actions { display: flex; gap: 7px; flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .book-summary-row { padding: 13px 13px 10px; border-radius: 15px !important; }
+  .book-summary-row .ar-title { font-size: 15px; }
+  .summary-cover { width: 62px; }
+  .summary-cover img { width: 62px; height: 86px; }
+  .book-summary-excerpt { font-size: 9.5px; line-height: 1.95; }
+  .book-summaries-toolbar { padding: 11px 12px; gap: 8px; }
+  .book-summaries-toolbar p { font-size: 8px; }
+}
 
 /* ---------- التقرير الأسبوعي: صور التقارير ---------- */
 .weekly-report { display: grid; gap: 14px; }

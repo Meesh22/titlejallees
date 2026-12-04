@@ -333,6 +333,14 @@ function isSupervisor() {
 }
 
 /* المستشار: مشرف أو عضو تمت ترقيته من الشيت (role = consultant) */
+function canUseReadingLog() {
+  if (!currentMember || currentMember.id === 'guest') return false;
+  const profile = (state && state.profile) || {};
+  if (String(profile.memberType || currentMember.memberType || '').toLowerCase() === 'friend') return false;
+  const role = String(profile.role || currentMember.role || '').toLowerCase();
+  return role === 'عضو' || role === 'member';
+}
+
 function isConsultant() {
   if (!currentMember || currentMember.id === 'guest') return false;
   if (isSupervisor()) return true;
@@ -374,6 +382,7 @@ function accountToMember(account) {
     role,
     email: String(account.email || ''),
     photo: String(account.photo || ''),
+    memberType: String(account.memberType || 'member').toLowerCase() === 'friend' ? 'friend' : 'member',
     sessionToken: String(account.authToken || ''),
     pages: 0,
     lastWeek: 0,
@@ -574,7 +583,8 @@ function createInitialState(member) {
       goal: 200,
       lastWeekPages: member ? member.lastWeek : 0,
       notifications: true,
-      photo: member ? String(member.photo || '') : ''
+      photo: member ? String(member.photo || '') : '',
+      memberType: member && String(member.memberType || '').toLowerCase() === 'friend' ? 'friend' : 'member'
     },
     /* كل عضو يبدأ بسجل فارغ — Progress يُبنى من قراءاته الفعلية.
        الاقتباسات والمقالات تأتي من الشيت المشترك فقط (لا بيانات مضمّنة). */
@@ -771,7 +781,7 @@ async function saveClubBookToCloud(member, book) {
   return cloudRequest('saveClubBook', {
     id: book.id,
     memberId: member.id,
-    memberName: state.profile.name,
+    memberName: member.name || state.profile.name,
     title: book.title,
     author: book.author,
     category: book.category,
@@ -3438,6 +3448,9 @@ function parseBookDataFromText(text) {
 
 function openAddBook() {
   const bookCategories = getLibraryCategoryOptions();
+  const memberOptions = isSupervisor()
+    ? ((approvedMembersCache && approvedMembersCache.length ? approvedMembersCache : MEMBERS).map((m) => ({ id: m.id || m.memberId || m.name, name: m.name || 'عضو جليس' })))
+    : [];
   openSheet(`
     ${sheetHead('إضافة كتاب لمكتبة النادي', 'أضف كتاباً تود مشاركته مع أعضاء جليس.')}
     <form id="add-book-form" novalidate>
@@ -3467,6 +3480,12 @@ function openAddBook() {
           ${bookCategories.length ? '' : '<option>متنوع</option>'}
         </select>
       </div>
+      ${isSupervisor() ? `<div class="field">
+        <label for="add-book-member">إضافة باسم العضو</label>
+        <select class="input" id="add-book-member">
+          ${memberOptions.map((m) => `<option value="${esc(m.id)}" data-name="${esc(m.name)}"${String(m.id) === String(currentMember && currentMember.id) ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}
+        </select>
+      </div>` : ''}
       <div class="field">
         <label for="add-book-report">تقرير عن الكتاب</label>
         <textarea class="input" id="add-book-report" rows="12" maxlength="30000" placeholder="اكتب تقرير الكتاب… اترك سطرًا فارغًا بين الفقرات لتنسيقها."></textarea>
@@ -3577,6 +3596,7 @@ function openAddBook() {
 
     root.querySelector('#add-book-form').addEventListener('submit', async (event) => {
       event.preventDefault();
+      const submitBtn = event.target.querySelector('button[type="submit"]');
       const title = root.querySelector('#add-book-title').value.trim();
       const author = root.querySelector('#add-book-author').value.trim() || 'مؤلف غير محدد';
       const category = root.querySelector('#add-book-category').value;
@@ -3584,11 +3604,17 @@ function openAddBook() {
       const pages = Number(root.querySelector('#add-book-pages').value) || 0;
       const year = Number(root.querySelector('#add-book-year').value) || '';
       const color = root.querySelector('#add-book-color').value;
+      const memberSelect = root.querySelector('#add-book-member');
+      const chosenOption = memberSelect && memberSelect.selectedOptions && memberSelect.selectedOptions[0];
+      const chosenMember = chosenOption
+        ? { id: chosenOption.value, name: chosenOption.dataset.name || currentMember.name }
+        : currentMember;
 
       if (!title) {
         toast('يرجى إدخال عنوان الكتاب', 'info');
         return;
       }
+      setBtnBusy(submitBtn, true, 'جارٍ حفظ الكتاب…');
 
       const finalCover = imageData || null;
       let pdfUrl = '';
@@ -3604,6 +3630,7 @@ function openAddBook() {
           /* لا نحفظ الكتاب بدون ملفه — وإلا سيضاف بلا PDF بلا سبب */
           pdfStatus.textContent = error.message || 'تعذر رفع الملف';
           pdfStatus.style.color = 'var(--clay)';
+          setBtnBusy(submitBtn, false);
           toast('تعذر رفع ملف PDF — لم يُحفظ الكتاب. حاول مرة أخرى أو تجاوز الملف بحفظ بدون PDF.', 'info');
           return;
         }
@@ -3635,6 +3662,7 @@ function openAddBook() {
             toast(result && result.success !== false ? 'تم تحديث الكتاب' : 'حُفظ محليًا وتعذّرت المزامنة', result && result.success !== false ? 'check' : 'info');
           }
         });
+        setBtnBusy(submitBtn, false);
         return;
       }
       const newBook = {
@@ -3650,8 +3678,8 @@ function openAddBook() {
         coverColor2: shadeHex(color, 0.3) || '#14291D',
         pdfUrl,
         createdAt: Date.now(),
-        memberId: currentMember.id,
-        memberName: state.profile.name,
+        memberId: chosenMember.id,
+        memberName: chosenMember.name,
         available: 1,
         borrowable: 1,
         rating: 0
@@ -3665,16 +3693,18 @@ function openAddBook() {
       updateNavBadges();
       // حفظ فوري في الشيت حتى لا تضيع السنة
       try {
-        const result = await saveClubBookToCloud(currentMember, newBook);
+        const result = await saveClubBookToCloud(chosenMember, newBook);
         if (result && result.success === true) {
           syncState.clubBooks.add(newBook.id);
-          persistSyncState(currentMember.id);
-          toast(`تمت إضافة «${title}» لمكتبة النادي`, 'book');
+          persistSyncState(chosenMember.id);
+          toast(`تمت إضافة «${title}» لمكتبة النادي باسم ${chosenMember.name}`, 'book');
         } else {
-          toast('أُضيف على هذا الجهاز، وسيُرفع للشيت عند عودة الاتصال', 'info');
+          toast('تعذر حفظ الكتاب في السحابة — حُفظ على هذا الجهاز وسيُرفع عند عودة الاتصال', 'info');
         }
       } catch (e) {
-        toast('أُضيف على هذا الجهاز، وسيُرفع للشيت عند عودة الاتصال', 'info');
+        toast('تعذر حفظ الكتاب في السحابة — حُفظ على هذا الجهاز وسيُرفع عند عودة الاتصال', 'info');
+      } finally {
+        setBtnBusy(submitBtn, false);
       }
       celebrate();
     });
@@ -6759,7 +6789,13 @@ function parseActivityItem(line) {
 function openActivityDetails(item, row) {
   const title = (row && row.title) || item.title;
   const details = (row && row.details) || item.details || '';
-  const list = (row && Array.isArray(row.items)) ? row.items : [];
+  let list = (row && Array.isArray(row.items)) ? row.items : [];
+  if (item.id === 'offline-3') {
+    list = list.filter((line) => {
+      const p = parseActivityItem(line);
+      return normalizeName(p.title || '') === normalizeName('خلاصات الكتب');
+    });
+  }
   const isCompetitions = item.id === 'offline-2';
   openSheet(`
     ${sheetHead(title, item.number)}
@@ -7298,6 +7334,7 @@ function openBookSummariesSheet() {
     </div>
     <div id="book-summaries-list" class="book-summaries-list"><div class="recorded-meetings-loading">جارٍ تحميل الملخصات…</div></div>`, (root) => {
     const list = root.querySelector('#book-summaries-list');
+    if (bookSummariesCache.length) renderBookSummaries(list, bookSummariesCache);
     loadBookSummaries(list);
     const addBtn = root.querySelector('[data-action="add-book-summary"]');
     if (addBtn) addBtn.addEventListener('click', () => {
@@ -7307,45 +7344,60 @@ function openBookSummariesSheet() {
   }, { backTo: openMoreSheet });
 }
 
+let bookSummariesCache = [];
+function renderBookSummaries(container, summaries) {
+  if (!container) return;
+  bookSummariesCache = Array.isArray(summaries) ? summaries : [];
+  if (!bookSummariesCache.length) {
+    container.innerHTML = emptyHTML('book', 'لا توجد ملخصات بعد', 'كن أول من يشارك ملخص كتاب قرأه مع النادي.');
+    return;
+  }
+  container.innerHTML = bookSummariesCache.map((item) => {
+    return `
+      <article class="article-row book-summary-row" data-summary-id="${esc(item.id)}">
+        <div class="ar-topline">
+          <span class="chip chip-soft">ملخص كتاب</span>
+          <span class="ar-reading-time"><svg class="ic"><use href="#i-article"/></svg>${esc(formatLongDate(item.createdAt) || '')}</span>
+        </div>
+        <div class="summary-title-row">
+          <div class="summary-title-block">
+            <h3 class="ar-title">${esc(item.bookTitle || 'كتاب')}</h3>
+            ${item.bookAuthor ? `<p class="book-summary-author">${esc(item.bookAuthor)}</p>` : ''}
+          </div>
+          ${item.image ? `<div class="summary-cover"><img src="${esc(imageThumb(item.image, 900))}" alt="غلاف ${esc(item.bookTitle || 'كتاب')}" loading="lazy"></div>` : ''}
+        </div>
+        ${item.summary ? `<div class="book-summary-excerpt">${esc(item.summary)}</div>` : ''}
+        ${item.pdfUrl ? `<a class="btn btn-ghost btn-sm book-summary-pdf" href="${esc(item.pdfUrl)}" target="_blank" rel="noopener noreferrer"><svg class="ic"><use href="#i-article"/></svg> قراءة الملخص PDF</a>` : ''}
+        <div class="ar-bottomline">
+          <div class="ar-meta"><b>${esc(item.memberName || 'عضو جليس')}</b></div>
+          <div class="ar-actions">
+            <button class="ar-save book-summary-share" type="button" data-action="share-book-summary" data-id="${esc(item.id)}" aria-label="مشاركة الملخص"><svg class="ic"><use href="#i-share"/></svg></button>
+            ${isSupervisor() ? `<button class="ar-save book-summary-delete" type="button" data-action="delete-book-summary" data-id="${esc(item.id)}" aria-label="حذف الملخص"><svg class="ic"><use href="#i-trash"/></svg></button>` : ''}
+          </div>
+        </div>
+      </article>`;
+  }).join('');
+  container.querySelectorAll('[data-action="delete-book-summary"]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const result = await cloudRequest('deleteBookSummary', { id: button.dataset.id, by: (currentMember && currentMember.name) || 'مشرف' });
+      if (result && result.success === true) {
+        toast('تم حذف الملخص', 'trash');
+        bookSummariesCache = bookSummariesCache.filter((s) => String(s.id) !== String(button.dataset.id));
+        [...document.querySelectorAll('#book-summaries-list')].forEach((box) => renderBookSummaries(box, bookSummariesCache));
+      } else {
+        toast('تعذر حذف الملخص', 'info');
+      }
+    });
+  });
+}
 async function loadBookSummaries(container) {
   if (!container) return;
   try {
     const result = await cloudRequest('getBookSummaries');
-    const summaries = (result && result.success === true && Array.isArray(result.data)) ? result.data : [];
-    if (!summaries.length) {
-      container.innerHTML = emptyHTML('book', 'لا توجد ملخصات بعد', 'كن أول من يشارك ملخص كتاب قرأه مع النادي.');
-      return;
-    }
-    container.innerHTML = summaries.map((item) => {
-      return `
-        <article class="article-row book-summary-row">
-          <div class="ar-topline">
-            <span class="chip chip-soft">ملخص كتاب</span>
-            <span class="ar-reading-time"><svg class="ic"><use href="#i-article"/></svg>${esc(formatLongDate(item.createdAt) || '')}</span>
-          </div>
-          <h3 class="ar-title">${esc(item.bookTitle || 'كتاب')}</h3>
-          ${item.bookAuthor ? `<p class="book-summary-author">${esc(item.bookAuthor)}</p>` : ''}
-          ${item.image ? `<div class="book-summary-media"><img src="${esc(imageThumb(item.image, 900))}" alt="صورة ملخص ${esc(item.bookTitle || 'كتاب')}" loading="lazy"></div>` : ''}
-          ${item.summary ? `<div class="book-summary-excerpt">${esc(item.summary)}</div>` : ''}
-          ${item.pdfUrl ? `<a class="btn btn-ghost btn-sm book-summary-pdf" href="${esc(item.pdfUrl)}" target="_blank" rel="noopener noreferrer"><svg class="ic"><use href="#i-article"/></svg> قراءة الملخص PDF</a>` : ''}
-          <div class="ar-bottomline">
-            <div class="ar-meta"><b>${esc(item.memberName || 'عضو جليس')}</b></div>
-            <button class="ar-save book-summary-share" type="button" data-action="share-book-summary" data-id="${esc(item.id)}" aria-label="مشاركة الملخص"><svg class="ic"><use href="#i-share"/></svg></button>
-            ${isSupervisor() ? `<button class="ar-save book-summary-delete" type="button" data-action="delete-book-summary" data-id="${esc(item.id)}" aria-label="حذف الملخص"><svg class="ic"><use href="#i-trash"/></svg></button>` : ''}
-          </div>
-        </article>`;
-    }).join('');
-    container.querySelectorAll('[data-action="delete-book-summary"]').forEach((button) => {
-      button.addEventListener('click', async () => {
-        const result = await cloudRequest('deleteBookSummary', { id: button.dataset.id, by: (currentMember && currentMember.name) || 'مشرف' });
-        if (result && result.success === true) {
-          toast('تم حذف الملخص', 'trash');
-          loadBookSummaries(container);
-        } else {
-          toast('تعذر حذف الملخص', 'info');
-        }
-      });
-    });
+    if (!result || result.success !== true || !Array.isArray(result.data)) throw new Error('failed');
+    const pending = bookSummariesCache.filter((s) => s.pending);
+    bookSummariesCache = [...pending, ...result.data];
+    [...document.querySelectorAll('#book-summaries-list')].forEach((box) => renderBookSummaries(box, bookSummariesCache));
   } catch (error) {
     container.innerHTML = '<div class="reading-tip-empty">تعذر تحميل الملخصات</div>';
   }
@@ -7410,35 +7462,52 @@ function openBookSummaryComposer() {
       if (!bookTitle) { toast('اكتب اسم الكتاب', 'info'); return; }
       const pdfFile = root.querySelector('#summary-pdf').files && root.querySelector('#summary-pdf').files[0];
       if (!summary && !pdfFile) { toast('اكتب ملخصا أو أرفق ملف PDF', 'info'); return; }
-      let pdfUrl = '';
-      if (pdfFile) {
-        if (!/pdf/i.test(pdfFile.type || '') && !/\.pdf$/i.test(pdfFile.name || '')) { toast('ارفق ملف PDF فقط', 'info'); return; }
-        const pdfStatus = root.querySelector('#summary-pdf-status');
-        pdfStatus.textContent = 'جارٍ رفع ملف PDF…';
-        try {
-          pdfUrl = await uploadFileToCloud(pdfFile);
-          pdfStatus.textContent = 'تم رفع الملف بنجاح.';
-        } catch (error) {
-          pdfStatus.textContent = error.message || 'تعذر رفع الملف';
-          pdfStatus.style.color = 'var(--clay)';
-          toast('تعذر رفع ملف PDF — لم يُنشر الملخص', 'info');
-          return;
-        }
-      }
-      const result = await cloudRequest('saveBookSummary', {
+      if (pdfFile && !/pdf/i.test(pdfFile.type || '') && !/\.pdf$/i.test(pdfFile.name || '')) { toast('ارفق ملف PDF فقط', 'info'); return; }
+      const submitBtn = event.target.querySelector('button[type="submit"]');
+      setBtnBusy(submitBtn, true, 'جارٍ النشر…');
+      const optimistic = {
+        id: `local-${Date.now()}`,
         memberId: currentMember.id,
         memberName: (currentMember && currentMember.name) || 'عضو جليس',
         bookTitle,
         bookAuthor: root.querySelector('#summary-book-author').value.trim(),
         summary,
-        pdfUrl,
+        pdfUrl: '',
         image: imageData,
-        createdAt: Date.now()
-      });
-      if (!result || result.success !== true) { toast(cleanServerError(result, 'تعذر نشر الملخص'), 'info'); return; }
-      toast('تم نشر ملخصك في قائمة الملخصات', 'check');
+        createdAt: Date.now(),
+        pending: true
+      };
+      const previous = bookSummariesCache.slice();
+      bookSummariesCache = [optimistic, ...previous];
       closeSheet();
-      setTimeout(() => openBookSummariesSheet(), 340);
+      openBookSummariesSheet();
+      toast('تمت إضافة ملخصك — جارٍ المزامنة', 'check');
+      (async () => {
+        try {
+          const pdfUrl = pdfFile ? await uploadFileToCloud(pdfFile) : '';
+          const result = await cloudRequest('saveBookSummary', {
+            memberId: optimistic.memberId,
+            memberName: optimistic.memberName,
+            bookTitle: optimistic.bookTitle,
+            bookAuthor: optimistic.bookAuthor,
+            summary: optimistic.summary,
+            pdfUrl,
+            image: optimistic.image,
+            createdAt: optimistic.createdAt
+          });
+          if (!result || result.success !== true) throw new Error(cleanServerError(result, 'تعذر نشر الملخص'));
+          optimistic.id = result.id || optimistic.id;
+          optimistic.pdfUrl = pdfUrl;
+          delete optimistic.pending;
+        } catch (error) {
+          bookSummariesCache = previous;
+          [...document.querySelectorAll('#book-summaries-list')].forEach((box) => renderBookSummaries(box, bookSummariesCache));
+          toast(error.message || 'تعذر نشر الملخص — أُلغي الإضافة', 'info');
+        } finally {
+          setBtnBusy(submitBtn, false);
+          [...document.querySelectorAll('#book-summaries-list')].forEach((box) => renderBookSummaries(box, bookSummariesCache));
+        }
+      })();
     });
   });
 }
@@ -7477,7 +7546,7 @@ async function openWeeklyReportSheet() {
   openSheet(`
     ${sheetHead('التقارير الأسبوعية', 'تقارير النادي الأسبوعية — أحدث ٣ تقارير أولًا', { back: true })}
     <div class="weekly-extra-lists">
-      <button class="weekly-hero-card weekly-log-card" type="button" data-action="open-reading-log">
+      ${canUseReadingLog() ? `<button class="weekly-hero-card weekly-log-card" type="button" data-action="open-reading-log">
         <span class="weekly-hero-icon"><svg class="ic"><use href="#i-book"/></svg></span>
         <span class="weekly-hero-body">
           <span class="weekly-hero-kicker">سجل قراءتك</span>
@@ -7485,7 +7554,7 @@ async function openWeeklyReportSheet() {
           <small>صفحاتك، كتابك، فكرتك… اضغط للإضافة</small>
         </span>
         <span class="weekly-hero-arrow"><svg class="ic"><use href="#i-chevron-left"/></svg></span>
-      </button>
+      </button>` : ''}
       <button class="weekly-hero-card weekly-rank-card" type="button" data-action="open-week-leaderboard">
         <span class="weekly-hero-icon"><svg class="ic"><use href="#i-users"/></svg></span>
         <span class="weekly-hero-body">
@@ -7512,6 +7581,10 @@ async function loadWeeklyReports() {
 }
 
 function openReadingLogSheet() {
+  if (!canUseReadingLog()) {
+    if (String((state && state.profile && state.profile.memberType) || '') === 'friend') toast('سجل القراءة مخصص للأعضاء فقط', 'info');
+    return;
+  }
   const entries = weekEntries();
   openSheet(`
     ${sheetHead('سجل قراءتك', 'سجّل ما قرأت هذا الأسبوع', { back: true })}
@@ -7635,7 +7708,7 @@ function openSharedSheet(name) {
     return true;
   }
   if (key === 'reading-log' || key === 'log') {
-    openReadingLogSheet();
+    if (canUseReadingLog()) openReadingLogSheet();
     return true;
   }
   if (key === 'selections') {
@@ -10219,19 +10292,507 @@ async function handleGlobalClick(event) {
       window.open(href, '_blank', 'noopener,noreferrer');
       break;
     }
+function wrapCanvasText(ctx, text, maxWidth) {
+  const out = [];
+  String(text || '').split('\n').forEach((paragraph) => {
+    const words = paragraph.split(/\s+/).filter(Boolean);
+    if (!words.length) { out.push(''); return; }
+    let line = '';
+    words.forEach((word) => {
+      const test = line ? line + ' ' + word : word;
+      if (ctx.measureText(test).width > maxWidth && line) { out.push(line); line = word; }
+      else line = test;
+    });
+    if (line) out.push(line);
+  });
+  return out;
+}
+
+function canvasRoundRect(ctx, x, y, w, h, r) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+function loadShareImage(src) {
+  return new Promise((resolve) => {
+    if (!src) { resolve(null); return; }
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+function loadRemoteImage(url) {
+  return new Promise((resolve) => {
+    fetch(url).then((res) => res.blob()).then((blob) => {
+      const img = new Image();
+      const objectUrl = URL.createObjectURL(blob);
+      img.onload = () => { resolve(img); URL.revokeObjectURL(objectUrl); };
+      img.onerror = () => { resolve(null); URL.revokeObjectURL(objectUrl); };
+      img.src = objectUrl;
+    }).catch(() => resolve(null));
+  });
+}
+
+function formatSummaryParagraphs(text) {
+  const lines = String(text || '').split(/\n+/).map((line) => line.trim()).filter(Boolean);
+  const out = [];
+  lines.forEach((line) => {
+    if (/^[•●\-]/.test(line)) {
+      if (out.length && out[out.length - 1] !== '') out.push('');
+      out.push(line);
+      out.push('');
+    } else {
+      out.push(line);
+    }
+  });
+  return out.join('\n');
+}
+
+async function buildSummaryShareCard(entry) {
+  const W = 809;
+  const PX = 2;
+  const pad = 40;
+  const cream = '#F4EBD6';
+  const green = '#1E3A2B';
+  const gold = '#C59B63';
+  const ink = '#1E3A2B';
+  if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch (e) {} }
+
+  const wantedTitle = normalizeName(entry.bookTitle || '');
+  const matchedBook = (state && (state.clubBooks || []).find((b) => normalizeName(b.title || '') === wantedTitle))
+    || BOOKS.find((b) => normalizeName(b.title || '') === wantedTitle) || null;
+  const author = String(
+    entry.bookAuthor
+    || (((state && state.clubBooks) || []).find((b) => normalizeName(b.title || '') === wantedTitle) || {}).author
+    || (BOOKS.find((b) => normalizeName(b.title || '') === wantedTitle) || {}).author
+    || (((state && state.myBooks) || []).find((b) => normalizeName(b.title || '') === wantedTitle) || {}).author
+    || ''
+  ).trim();
+  const qrUrl = 'https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=12&data=' + encodeURIComponent('https://jjalees.com/');
+  const [logo, enmaaLogo, cover, qrImage] = await Promise.all([
+    loadShareImage('logo-dark.png'),
+    loadShareImage('assets/images/enmaa-logo.png?v=r175'),
+    loadShareImage((entry.image || (matchedBook && matchedBook.coverImage)) ? imageThumb(entry.image || (matchedBook && matchedBook.coverImage), 1200) : ''),
+    loadRemoteImage(qrUrl)
+  ]);
+
+  const titleFont = '800 52px "IBM Plex Sans Arabic", Tajawal, Tahoma, sans-serif';
+  const bodyFont = '400 23px "IBM Plex Sans Arabic", Tajawal, Tahoma, sans-serif';
+  const headingFont = '800 30px "IBM Plex Sans Arabic", Tajawal, Tahoma, sans-serif';
+  const measure = document.createElement('canvas').getContext('2d');
+  const coverW = 180;
+  const titleLines = wrapCanvasText(Object.assign(measure, { font: titleFont }), entry.bookTitle || 'كتاب', W - pad * 2 - coverW - 40).slice(0, 2);
+  const bodyLines = wrapCanvasText(Object.assign(measure, { font: bodyFont }), formatSummaryParagraphs(entry.summary || ''), W - pad * 2);
+
+  const headerH = 150;
+  const heroY = headerH + 24;
+  const heroH = Math.max(cover ? 470 : 300, 170 + titleLines.length * 70 + (author ? 110 : 0));
+  const coverH = Math.round(heroH * 0.6);
+  const sectionY = heroY + heroH + 48;
+  const bodyTop = sectionY + 58;
+  const lineH = 44;
+  const bodyH = bodyLines.reduce((sum, line) => sum + (line ? lineH : lineH * 0.55), 0);
+  const footY = bodyTop + bodyH + 54;
+  const H = footY + 190;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = W * PX;
+  canvas.height = H * PX;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(PX, PX);
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'top';
+
+  // الخلفية والإطار الذهبي
+  ctx.fillStyle = cream;
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = gold;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(14, 14, W - 28, H - 28);
+  ctx.strokeStyle = 'rgba(197,155,99,.45)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(19, 19, W - 38, H - 38);
+
+  // الشعارات
+  if (logo) {
+    const lh = 100;
+    const lw = Math.min(320, lh * (logo.width / logo.height));
+    ctx.drawImage(logo, W - pad - lw, 18, lw, lh);
+  }
+  // شعار أنماء الأصلي — ملف شفاف مطابق تمامًا للصورة المرفقة
+  if (enmaaLogo) {
+    const eh = 100;
+    const ew = eh * (enmaaLogo.width / enmaaLogo.height);
+    ctx.drawImage(enmaaLogo, pad, 18, ew, eh);
+  }
+  ctx.fillStyle = 'rgba(197,155,99,.7)';
+  ctx.fillRect(pad, headerH - 8, W - pad * 2, 2);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = gold;
+  ctx.font = '800 22px "IBM Plex Sans Arabic", Tahoma, sans-serif';
+  ctx.fillText('ملخص كتاب', W / 2, headerH + 2);
+
+  // البطاقة الخضراء بإطارين
+  ctx.fillStyle = green;
+  canvasRoundRect(ctx, pad, heroY, W - pad * 2, heroH, 28);
+  ctx.fill();
+  ctx.strokeStyle = gold;
+  ctx.lineWidth = 2;
+  canvasRoundRect(ctx, pad + 4, heroY + 4, W - pad * 2 - 8, heroH - 8, 25);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(248,245,238,.55)';
+  ctx.lineWidth = 1;
+  canvasRoundRect(ctx, pad + 10, heroY + 10, W - pad * 2 - 20, heroH - 20, 20);
+  ctx.stroke();
+
+  // الغلاف على اليسار
+  if (cover) {
+    const cw = coverW;
+    const ch = coverH;
+    const cx = pad + 34;
+    const cy = heroY + (heroH - ch) / 2;
+    ctx.save();
+    ctx.translate(cx + cw / 2, cy + ch / 2);
+    const x = -cw / 2;
+    const y = -ch / 2;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.38)';
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetX = -6;
+    ctx.shadowOffsetY = 10;
+    ctx.fillStyle = '#fff';
+    canvasRoundRect(ctx, x, y, cw, ch, 8);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    canvasRoundRect(ctx, x, y, cw, ch, 8);
+    ctx.clip();
+    const scale = Math.min(cw / cover.width, ch / cover.height);
+    const dw = cover.width * scale;
+    const dh = cover.height * scale;
+    ctx.drawImage(cover, x + (cw - dw) / 2, y + (ch - dh) / 2, dw, dh);
+    ctx.restore();
+    const spine = ctx.createLinearGradient(x, 0, x + 18, 0);
+    spine.addColorStop(0, 'rgba(0,0,0,.45)');
+    spine.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = spine;
+    ctx.fillRect(x, y, 18, ch);
+    ctx.strokeStyle = gold;
+    ctx.lineWidth = 2;
+    canvasRoundRect(ctx, x, y, cw, ch, 8);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // العنوان والمؤلف داخل البطاقة الخضراء
+  const titleX = cover ? W - pad - 34 : W / 2;
+  const titleY = cover ? heroY + 42 : heroY + Math.max(40, (heroH - titleLines.length * 70) / 2 - 20);
+  ctx.textAlign = cover ? 'right' : 'center';
+  ctx.fillStyle = '#F8F5EE';
+  ctx.font = titleFont;
+  titleLines.forEach((line, i) => ctx.fillText(line, titleX, titleY + i * 70));
+  if (author) {
+    const authorTop = cover ? heroY + 52 + titleLines.length * 70 : heroY + heroH - 128;
+    const dividerRight = cover ? titleX : titleX + Math.min(150, ctx.measureText(author).width / 2 + 40);
+    ctx.strokeStyle = gold;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(dividerRight - 110, authorTop);
+    ctx.lineTo(dividerRight, authorTop);
+    ctx.stroke();
+    ctx.textAlign = cover ? 'right' : 'center';
+    ctx.fillStyle = '#E3C393';
+    ctx.font = '700 20px "IBM Plex Sans Arabic", Tahoma, sans-serif';
+    ctx.fillText('تأليف', cover ? titleX : titleX, authorTop + 16);
+    ctx.fillStyle = '#F8F5EE';
+    ctx.font = '800 32px "IBM Plex Sans Arabic", Tahoma, sans-serif';
+    ctx.fillText(author, titleX, authorTop + 50);
+  }
+
+  // عنوان القسم
+  ctx.textAlign = 'right';
+  ctx.fillStyle = green;
+  ctx.font = headingFont;
+  ctx.fillText('ملخص الكتاب', W - pad, sectionY);
+  ctx.fillStyle = 'rgba(197,155,99,.8)';
+  ctx.fillRect(pad, sectionY + 42, W - pad * 2, 2);
+
+  // النص
+  ctx.fillStyle = ink;
+  ctx.font = bodyFont;
+  let y = bodyTop;
+  bodyLines.forEach((line) => {
+    if (!line) { y += lineH * 0.55; return; }
+    ctx.fillText(line, W - pad, y);
+    y += lineH;
+  });
+
+  // التذييل
+  ctx.fillStyle = 'rgba(197,155,99,.8)';
+  ctx.fillRect(pad, footY - 14, W - pad * 2, 2);
+  const qrSize = 140;
+  const qrX = pad;
+  const qrY = footY + 8;
+  ctx.fillStyle = '#FFFDF8';
+  canvasRoundRect(ctx, qrX, qrY, qrSize, qrSize, 12);
+  ctx.fill();
+  ctx.strokeStyle = gold;
+  ctx.lineWidth = 2;
+  canvasRoundRect(ctx, qrX, qrY, qrSize, qrSize, 12);
+  ctx.stroke();
+  if (qrImage) ctx.drawImage(qrImage, qrX + 10, qrY + 10, qrSize - 20, qrSize - 20);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = green;
+  ctx.font = '800 27px "IBM Plex Sans Arabic", Tahoma, sans-serif';
+  ctx.fillText('امسح للدخول', W - pad - 170, qrY + 6);
+  ctx.fillText('إلى الموقع', W - pad - 170, qrY + 42);
+  ctx.strokeStyle = gold;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(W - pad - 240, qrY + 82);
+  ctx.lineTo(W - pad - 170, qrY + 82);
+  ctx.stroke();
+  ctx.fillStyle = gold;
+  ctx.font = '800 22px Tahoma, sans-serif';
+  ctx.fillText('jjalees.com', W - pad - 170, qrY + 94);
+
+  return await new Promise((resolve) => {
+    canvas.toBlob((blob) => {
+      resolve(blob ? new File([blob], 'book-summary.png', { type: 'image/png' }) : null);
+    }, 'image/png');
+  });
+}
+
+async function buildSummaryShareFile(entry) {
+  const W = 800;
+  const pad = 48;
+  const cream = '#F8F3E6';
+  const green = '#173227';
+  const gold = '#C59B63';
+  const ink = '#1E3A2B';
+  if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch (e) {} }
+  const [logo, cover, qrImage] = await Promise.all([
+    loadShareImage('logo-dark.png'),
+    loadShareImage(entry.image ? imageThumb(entry.image, 900) : ''),
+    loadRemoteImage('https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=' + encodeURIComponent(location.href.split('?')[0] + '?sheet=summaries'))
+  ]);
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'top';
+
+  const titleFont = '700 34px "IBM Plex Sans Arabic", Tahoma, sans-serif';
+  const bodyFont = '400 22px "IBM Plex Sans Arabic", Tahoma, sans-serif';
+  const smallFont = '700 18px "IBM Plex Sans Arabic", Tahoma, sans-serif';
+  ctx.font = bodyFont;
+  const bodyLines = wrapCanvasText(ctx, entry.summary || entry.bookAuthor || '', W - pad * 2);
+  const titleLines = wrapCanvasText(ctx, entry.bookTitle || 'كتاب', W - pad * 2 - (cover ? 250 : 0));
+  const lineH = 38;
+  const heroH = Math.max(230, cover ? 360 : 0, 130 + titleLines.length * 46 + 60);
+  const bodyH = bodyLines.length * lineH + 20;
+  const H = Math.max(760, 150 + 42 + heroH + 60 + bodyH + 150);
+  canvas.width = W;
+  canvas.height = H;
+
+  ctx.fillStyle = cream;
+  ctx.fillRect(0, 0, W, H);
+
+  // الهوية في الأعلى — شعارات أصلية
+  if (logo) {
+    const lh = 72;
+    const lw = Math.min(260, lh * (logo.width / logo.height));
+    ctx.drawImage(logo, W - pad - lw, 18, lw, lh);
+  } else {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = green;
+    ctx.font = '800 28px "IBM Plex Sans Arabic", Tahoma, sans-serif';
+    ctx.fillText('نادي جليس', W - pad, 26);
+  }
+  // شعار جمعية التنمية الاجتماعية الأهلية بالمريدسية (أنماء)
+  const strokeColors = ['#7B5C8E', '#D8478A', '#9BCB3C', '#1AA39B', '#8A8A8A'];
+  strokeColors.forEach((color, i) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(pad + i * 14, 72);
+    ctx.lineTo(pad + i * 14 + 24, 22);
+    ctx.stroke();
+  });
+  ctx.textAlign = 'left';
+  ctx.direction = 'rtl';
+  const letters = [
+    { t: 'ا', c: '#7B5C8E' }, { t: 'ن', c: '#D8478A' },
+    { t: 'م', c: '#9BCB3C' }, { t: 'ا', c: '#1AA39B' }, { t: 'ء', c: '#8A8A8A' }
+  ];
+  ctx.font = '800 24px Tahoma, sans-serif';
+  let lx = pad + 104;
+  for (let i = letters.length - 1; i >= 0; i -= 1) {
+    ctx.fillStyle = letters[i].c;
+    ctx.fillText(letters[i].t, lx, 82);
+    lx -= ctx.measureText(letters[i].t).width + 1;
+  }
+  ctx.direction = 'ltr';
+  ctx.fillStyle = '#8A8A8A';
+  ctx.font = '700 15px Tahoma, sans-serif';
+  ctx.fillText('enmaa.C', pad + 6, 108);
+  ctx.direction = 'rtl';
+  ctx.font = '400 11px Tahoma, sans-serif';
+  ctx.fillStyle = '#8A8A8A';
+  ctx.fillText('لجنة التنمية الاجتماعية الأهلية', pad + 6, 128);
+  ctx.fillText('بالمريدسية', pad + 6, 144);
+  ctx.fillStyle = 'rgba(197,155,99,.6)';
+  ctx.fillRect(pad, 158, W - pad * 2, 2);
+
+  // عنوان القسم
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = gold;
+  ctx.font = smallFont;
+  ctx.fillText('ملخص كتاب', W / 2, 170);
+
+  // البطاقة الخضراء
+  const heroY = 190;
+  ctx.fillStyle = green;
+  canvasRoundRect(ctx, pad, heroY, W - pad * 2, heroH, 24);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(197,155,99,.7)';
+  ctx.lineWidth = 2;
+  canvasRoundRect(ctx, pad + 6, heroY + 6, W - pad * 2 - 12, heroH - 12, 19);
+  ctx.stroke();
+
+  const coverW = 210;
+  const titleAreaRight = cover ? W - pad - coverW - 28 : W - pad - 36;
+  const titleCenter = W / 2;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#F8F5EE';
+  ctx.font = titleFont;
+  titleLines.forEach((line, i) => ctx.fillText(line, titleCenter, heroY + 34 + i * 46));
+  const authorY = heroY + 40 + titleLines.length * 46;
+  ctx.strokeStyle = gold;
+  ctx.beginPath();
+  ctx.moveTo(titleCenter - 70, authorY);
+  ctx.lineTo(titleCenter + 70, authorY);
+  ctx.stroke();
+  ctx.fillStyle = '#E3C393';
+  ctx.font = smallFont;
+  ctx.fillText('تأليف', titleCenter, authorY + 14);
+  ctx.fillStyle = '#F8F5EE';
+  ctx.font = '700 24px "IBM Plex Sans Arabic", Tahoma, sans-serif';
+  ctx.fillText(entry.bookAuthor || '', titleCenter, authorY + 44);
+
+  if (cover) {
+    const cw = coverW;
+    const ch = Math.min(heroH - 44, 310);
+    const cx = W - pad - cw;
+    const cy = heroY + (heroH - ch) / 2;
+    ctx.save();
+    ctx.translate(cx + cw / 2, cy + ch / 2);
+    ctx.rotate(-0.055);
+    const x = -cw / 2;
+    const y = -ch / 2;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.35)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetX = -6;
+    ctx.shadowOffsetY = 8;
+    ctx.fillStyle = '#fff';
+    canvasRoundRect(ctx, x, y, cw, ch, 8);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    canvasRoundRect(ctx, x, y, cw, ch, 8);
+    ctx.clip();
+    const scale = Math.max(cw / cover.width, ch / cover.height);
+    const dw = cover.width * scale;
+    const dh = cover.height * scale;
+    ctx.drawImage(cover, x + (cw - dw) / 2, y + (ch - dh) / 2, dw, dh);
+    ctx.restore();
+    const spine = ctx.createLinearGradient(x, 0, x + 16, 0);
+    spine.addColorStop(0, 'rgba(0,0,0,.42)');
+    spine.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = spine;
+    ctx.fillRect(x, y, 16, ch);
+    ctx.strokeStyle = gold;
+    ctx.lineWidth = 2;
+    canvasRoundRect(ctx, x, y, cw, ch, 8);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // عنوان الملخص
+  const bodyTop = heroY + heroH + 46;
+  ctx.textAlign = 'right';
+  ctx.fillStyle = green;
+  ctx.font = '800 26px "IBM Plex Sans Arabic", Tahoma, sans-serif';
+  ctx.fillText('ملخص الكتاب', W - pad, bodyTop);
+  ctx.fillStyle = 'rgba(197,155,99,.6)';
+  ctx.fillRect(pad, bodyTop + 36, W - pad * 2, 2);
+
+  // النص
+  ctx.fillStyle = ink;
+  ctx.font = bodyFont;
+  bodyLines.forEach((line, i) => ctx.fillText(line, W - pad, bodyTop + 58 + i * lineH));
+
+  // التذييل
+  const footY = H - 108;
+  ctx.fillStyle = 'rgba(197,155,99,.6)';
+  ctx.fillRect(pad, footY - 18, W - pad * 2, 2);
+  const qrX = pad;
+  const qrY = footY;
+  const qrSize = 78;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(qrX, qrY, qrSize, qrSize);
+  if (qrImage) ctx.drawImage(qrImage, qrX, qrY, qrSize, qrSize);
+  else {
+    ctx.fillStyle = green;
+    let seed = 7;
+    for (let r = 0; r < 21; r += 1) {
+      for (let c = 0; c < 21; c += 1) {
+        seed = (seed * 31 + r * 17 + c * 13) % 101;
+        const finder = (r < 7 && c < 7) || (r < 7 && c > 13) || (r > 13 && c < 7);
+        if (finder || seed > 52) ctx.fillRect(qrX + 4 + c * 3.3, qrY + 4 + r * 3.3, 3.1, 3.1);
+      }
+    }
+  }
+  ctx.textAlign = 'right';
+  ctx.fillStyle = green;
+  ctx.font = '800 22px "IBM Plex Sans Arabic", Tahoma, sans-serif';
+  ctx.fillText('امسح للدخول إلى الموقع', W - pad - 100, footY + 4);
+  ctx.fillStyle = gold;
+  ctx.font = '800 18px Tahoma, sans-serif';
+  ctx.fillText('jjalees.com', W - pad - 100, footY + 38);
+
+  return await new Promise((resolve) => {
+    canvas.toBlob((blob) => {
+      if (!blob) { resolve(null); return; }
+      resolve(new File([blob], 'book-summary.png', { type: 'image/png' }));
+    }, 'image/png');
+  });
+}
+
     case 'share-book-summary': {
+      const entry = bookSummariesCache.find((s) => String(s.id) === String(id)) || null;
       const card = actionEl.closest('.book-summary-row');
-      const title = card && card.querySelector('.ar-title') ? card.querySelector('.ar-title').textContent.trim() : 'ملخص كتاب';
-      const author = card && card.querySelector('.book-summary-author') ? card.querySelector('.book-summary-author').textContent.trim() : '';
+      const title = (entry && entry.bookTitle) || (card && card.querySelector('.ar-title') ? card.querySelector('.ar-title').textContent.trim() : 'ملخص كتاب');
+      const author = (entry && entry.bookAuthor) || (card && card.querySelector('.book-summary-author') ? card.querySelector('.book-summary-author').textContent.trim() : '');
       const url = location.href.split('?')[0] + '?sheet=summaries';
       const text = `ملخص كتاب: ${title}${author ? ' — ' + author : ''}\n${url}`;
       const payload = { title: `ملخص: ${title}`, text, url };
-      const imgEl = card && card.querySelector('.book-summary-media img');
-      if (imgEl && imgEl.src && navigator.share) {
+      if (entry && navigator.share) {
         try {
-          const blob = await (await fetch(imgEl.src)).blob();
-          const file = new File([blob], 'book-summary.jpg', { type: blob.type || 'image/jpeg' });
-          if (!navigator.canShare || navigator.canShare({ files: [file] })) payload.files = [file];
+          const file = await buildSummaryShareCard(entry);
+          if (file && (!navigator.canShare || navigator.canShare({ files: [file] }))) payload.files = [file];
         } catch (e) { /* المشاركة بالنص تبقى متاحة */ }
       }
       try {
@@ -10308,7 +10869,10 @@ async function handleGlobalClick(event) {
       const result = await cloudRequest('getActivities');
       const rows = (result && Array.isArray(result.activities)) ? result.activities : [];
       const row = rows.find((r) => item && r.id === item.id);
-      const list = (row && Array.isArray(row.items)) ? row.items : (item ? item.items : []);
+      let list = (row && Array.isArray(row.items)) ? row.items : (item ? item.items : []);
+      if (item && item.id === 'offline-3') {
+        list = list.filter((line) => normalizeName(parseActivityItem(line).title || '') === normalizeName('خلاصات الكتب'));
+      }
       const program = parseActivityItem(list[idx]);
       const name = program.title || 'تفاصيل البرنامج';
       openSheet(`
@@ -10605,6 +11169,7 @@ async function handleGlobalClick(event) {
       go(profileReturn || 'home');
       break;
     case 'go-log':
+      if (!canUseReadingLog()) { toast('سجل القراءة مخصص للأعضاء فقط', 'info'); break; }
       go('readings');
       showReadingsPane('log');
       setTimeout(() => {

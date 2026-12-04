@@ -1161,7 +1161,7 @@ function authenticateSession(ss, token) {
     PropertiesService.getScriptProperties().deleteProperty(key);
     throw new Error('الحساب غير متاح، سجّل الدخول مجددًا');
   }
-  const values = sheet.getRange(row, 1, 1, 13).getValues()[0];
+  const values = sheet.getRange(row, 1, 1, 14).getValues()[0];
   if (memberStatusCode(values[6]) !== 'active') {
     PropertiesService.getScriptProperties().deleteProperty(key);
     throw new Error('الحساب غير معتمد أو لم يعد نشطًا');
@@ -1957,7 +1957,8 @@ function memberRecord(values) {
     email: String(values[2] || ''),
     role: String(values[5] || 'member'),
     status: String(values[6] || 'active'),
-    photo: String(values[12] || '')
+    photo: String(values[12] || ''),
+    memberType: String(values[13] || 'member').trim()
   };
 }
 
@@ -2973,6 +2974,9 @@ function doPost(e) {
     }
 
     if (action === 'saveEntry') {
+      if (auth && auth.member && String(auth.member.memberType || '').toLowerCase() === 'friend') {
+        throw new Error('سجل القراءة مخصص للأعضاء فقط');
+      }
       const sheet = getEntriesSheet(ss);
       const memberId = String(data.memberId || '').trim();
       if (!memberId) throw new Error('معرّف العضو مطلوب');
@@ -4099,7 +4103,7 @@ function doPost(e) {
       }
       if (row < 0) throw new Error('الاسم أو البريد الإلكتروني أو الرمز غير صحيح');
 
-      const values = sheet.getRange(row, 1, 1, 13).getValues()[0];
+      const values = sheet.getRange(row, 1, 1, 14).getValues()[0];
       const status = memberStatusCode(values[6]);
       if (status === 'banned') throw new Error('تم طرد حسابك من النادي');
       if (status === 'rejected') throw new Error('تم رفض طلب حسابك، تواصل مع إدارة النادي');
