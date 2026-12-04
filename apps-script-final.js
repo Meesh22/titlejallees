@@ -1123,7 +1123,7 @@ const MEMBER_BOUND_ACTIONS = new Set([
   'deleteMyBook', 'getPersonalBooks', 'savePersonalBook', 'deletePersonalBook',
   'getLikes', 'toggleLike', 'saveArticle', 'saveBookRating', 'submitConsultation',
   'setMemberPhoto', 'getNotifications', 'markNotificationsRead', 'uploadFile', 'saveArticleComment',
-  'saveBookSummary', 'deleteBookSummary', 'deleteConsultationAnswer', 'deleteArticle', 'deleteQuote',
+  'saveBookSummary', 'deleteBookSummary', 'deleteConsultationAnswer', 'deleteArticle', 'deleteQuote', 'addActivityProgram',
   'saveClubBook', 'saveQuote', 'addQuote', 'saveSharedQuote', 'logoutMember'
 ]);
 
@@ -3128,6 +3128,12 @@ function doPost(e) {
         const ids = sheet.getRange(2, 1, lastRow - 1, 1).getDisplayValues();
         for (let i = 0; i < ids.length; i++) {
           if (String(ids[i][0] || '') === summaryId) {
+            const actor = auth && auth.member ? auth.member : null;
+            if (!actor) throw new Error('سجّل الدخول لحذف الملخص');
+            const ownerId = String(sheet.getRange(i + 2, 2).getValue() || '');
+            const role = String(actor.role || '').toLowerCase();
+            const isAdmin = role === 'supervisor' || role === 'admin';
+            if (!isAdmin && !(ownerId && ownerId === String(actor.id))) throw new Error('غير مصرح بحذف هذا الملخص');
             sheet.getRange(i + 2, 8, 1, 2).setValues([[Date.now(), data.by || 'مشرف']]);
             try { sheet.getRange(i + 2, 1, 1, 10).setBackground('#F4CCCC'); } catch (colorError) {}
             return output({ success: true, message: 'تم حذف الملخص' });
@@ -4457,6 +4463,36 @@ function doPost(e) {
         }
       }
       return output({ success: true, message: 'اللقاء غير موجود' });
+    }
+
+    /* إضافة برنامج إلى نشاط بواسطة عضو — يضيف سطرًا داخل items فقط دون لمس باقي بيانات النشاط */
+    if (action === 'addActivityProgram') {
+      const memberId = String(data.memberId || '').trim();
+      if (!memberId) throw new Error('سجّل الدخول لإضافة برنامج');
+      const activityId = String(data.activityId || '').trim();
+      if (!activityId) throw new Error('لم أجد النشاط المطلوب');
+      const title = String(data.title || '').trim();
+      if (!title) throw new Error('اكتب عنوان البرنامج');
+      const item = JSON.stringify({
+        title: title.slice(0, 200),
+        details: String(data.details || '').trim().slice(0, 2000),
+        image: storeImage(data.image, 'activity'),
+        whatsapp: String(data.whatsapp || '').trim().slice(0, 500)
+      });
+      const sheet = getActivitiesSheet(ss);
+      const lastRow = sheet.getLastRow();
+      if (lastRow < 2) throw new Error('لم أجد النشاط المطلوب');
+      const rows = sheet.getRange(2, 1, lastRow - 1, 12).getValues();
+      for (let i = 0; i < rows.length; i += 1) {
+        if (String(rows[i][0] || '') !== activityId) continue;
+        if (String(rows[i][1] || '') !== 'activity' || Number(rows[i][11])) continue;
+        const items = activityItemList(rows[i][5]);
+        if (items.length >= 40) throw new Error('اكتمل عدد برامج هذا النشاط');
+        items.push(item);
+        sheet.getRange(i + 2, 6).setValue(safeSheetValue(JSON.stringify(items)));
+        return output({ success: true, id: activityId, message: 'تمت إضافة البرنامج' });
+      }
+      throw new Error('لم أجد النشاط المطلوب');
     }
 
     /* ===== الأنشطة والبرامج: يحرّرها المشرف ===== */
