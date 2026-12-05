@@ -3526,6 +3526,9 @@ textarea::placeholder { color: #A9B1AC; }
 .activity-icon-card { display:grid; justify-items:center; gap:7px; padding:14px 8px; border-radius:16px; border:1px solid rgba(197,155,99,.3); background:linear-gradient(160deg,#fff,#F8F5EE); cursor:pointer; font-family:inherit; text-align:center; box-shadow:0 8px 18px rgba(30,58,43,.07); transition:transform .15s ease,box-shadow .15s ease; }
 .activity-join-link { display:block; text-align:center; padding:7px 6px; border-radius:10px; background:rgba(37,211,102,.12); border:1px solid rgba(37,211,102,.3); color:#128C4A; font-size:8px; font-weight:800; text-decoration:none; }
 .activity-join-link:hover { background:rgba(37,211,102,.2); }
+.activity-program-delete { display:flex; align-items:center; justify-content:center; gap:5px; padding:7px 6px; border-radius:10px; border:1px solid rgba(200,80,80,.35); background:rgba(200,80,80,.1); color:#B23A3A; font-size:8px; font-weight:800; font-family:inherit; cursor:pointer; }
+.activity-program-delete .ic { width:12px; height:12px; }
+.activity-program-delete:hover { background:rgba(200,80,80,.2); }
 .club-program-card { position:relative; }
 .club-program-card.is-static { cursor:default; background:linear-gradient(135deg,#fff 0%,#f8f5ee 100%); }
 .club-program-card.is-static:hover { background:linear-gradient(135deg,#fff 0%,#f8f5ee 100%); }
@@ -3579,6 +3582,18 @@ textarea::placeholder { color: #A9B1AC; }
 .weekly-archive-chip { display:inline-flex; align-items:center; gap:5px; padding:6px 10px; border-radius:999px; border:1px solid rgba(197,155,99,.4); background:rgba(197,155,99,.12); color:var(--gold-700); font-family:inherit; font-size:8.5px; font-weight:800; cursor:pointer; }
 .weekly-archive-chip .ic { width:13px; height:13px; }
 .weekly-archive-chip:hover { background:rgba(197,155,99,.22); }
+.weekly-participants-all { display:grid; gap:6px; margin-bottom:10px; }
+.weekly-participants-head { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:2px 2px 4px; }
+.weekly-participants-head b { font-size:10px; font-weight:850; color:var(--green-700); }
+.weekly-participants-head span { font-size:7.5px; color:var(--muted); }
+.weekly-participant-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border-radius:12px; border:1px solid rgba(30,58,43,.09); background:#fff; }
+.weekly-participant-name { display:grid; gap:2px; min-width:0; flex:1; }
+.weekly-participant-name b { font-size:9px; font-weight:850; color:var(--green-700); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.weekly-participant-name small { font-size:7px; color:var(--muted); }
+.weekly-participant-pages { font-size:7.5px; color:var(--muted); white-space:nowrap; }
+.weekly-participant-pages strong { font-size:12px; font-weight:850; color:var(--gold-700); }
+.weekly-participant-avg { font-size:7.5px; font-weight:700; color:var(--muted); white-space:nowrap; }
+.weekly-participants-details-title { margin:10px 0 8px; font-size:10px; font-weight:850; color:var(--green-700); }
 .weekly-entry-list { display:grid; gap:8px; }
 .weekly-entry-card { position:relative; display:flex; gap:9px; padding:9px; border-radius:12px; background:var(--white); border:1px solid var(--line); }
 .weekly-entry-delete { position:absolute; inset-inline-start:8px; inset-block-start:8px; width:24px; height:24px; display:grid; place-items:center; padding:0; border-radius:8px; border:1px solid rgba(227,100,100,.4); background:rgba(227,100,100,.1); color:#B45A5A; cursor:pointer; }

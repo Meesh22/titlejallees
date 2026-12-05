@@ -90,7 +90,7 @@ const MAIN_API_ACTIONS = new Set([
   'getWeeklyReports', 'saveWeeklyReport', 'deleteWeeklyReport', 'deleteAllWeeklyReports',
   'describeSpreadsheet', 'organizeSheets', 'dedupeClubBooks', 'getLikes', 'toggleLike',
   'getPersonalBooks', 'savePersonalBook', 'deletePersonalBook', 'uploadFile',
-  'getActivities', 'saveActivity', 'deleteActivity', 'addActivityProgram',
+  'getActivities', 'saveActivity', 'deleteActivity', 'addActivityProgram', 'deleteActivityProgram',
   'trashAudit', 'repairTrash', 'purgeDeletedItem', 'mailjetHealth',
   'getCompetitions', 'saveCompetition', 'deleteCompetition', 'joinCompetition', 'leaveCompetition'
 ]);
@@ -630,7 +630,8 @@ const stateKey = (id) => `${MEMBER_KEY_PREFIX}${id}`;
    ============================================================================ */
 async function cloudRequest(action, data = null, memberId = null) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
+  /* بدء الأسبوع الجديد يؤرشف ويكتب صفوفًا كثيرة في الشيت وقد يحتاج أكثر من المهلة العامة */
+  const timer = setTimeout(() => controller.abort(), action === 'startNewWeek' ? 60000 : 15000);
   try {
     const savedAccount = readAccount();
     const authToken = String((currentMember && currentMember.sessionToken) || (savedAccount && savedAccount.authToken) || '');
@@ -6790,13 +6791,14 @@ function parseActivityItem(line) {
 function openActivityDetails(item, row) {
   const title = (row && row.title) || item.title;
   const details = (row && row.details) || item.details || '';
-  let list = (row && Array.isArray(row.items)) ? row.items : [];
-  if (item.id === 'offline-3') {
-    list = list.filter((line) => {
-      const p = parseActivityItem(line);
-      return normalizeName(p.title || '') === normalizeName('خلاصات الكتب');
-    });
-  }
+  const fullList = (row && Array.isArray(row.items)) ? row.items : [];
+  /* نحتفظ برقم العنصر الأصلي في القائمة المخزنة ليعرف زر الحذف أي برنامج يحذف بالضبط */
+  const displayEntries = fullList.map((line, index) => ({ line, index })).filter((entry) => {
+    if (item.id !== 'offline-3') return true;
+    const p = parseActivityItem(entry.line);
+    return normalizeName(p.title || '') === normalizeName('خلاصات الكتب');
+  });
+  const list = displayEntries.map((entry) => entry.line);
   const isCompetitions = item.id === 'offline-2';
   openSheet(`
     ${sheetHead(title, item.number)}
@@ -6805,24 +6807,24 @@ function openActivityDetails(item, row) {
       ${list.length ? `
         <h4 class="activity-detail-title">برامج هذا النشاط — اضغط الأيقونة لعرض التفاصيل</h4>
         <div class="activity-icon-grid">
-          ${list.map((line, index) => {
+          ${displayEntries.map((entry, displayIndex) => {
+            const line = entry.line;
+            const index = entry.index;
             const program = parseActivityItem(line);
-            const name = program.title || `برنامج ${toAr(index + 1)}`;
+            const name = program.title || `برنامج ${toAr(displayIndex + 1)}`;
             return `<div class="activity-icon-wrap">
-              <button class="activity-icon-card" type="button" data-action="open-activity-program" data-index="${index}">
+              <button class="activity-icon-card" type="button" data-action="open-activity-program" data-index="${displayIndex}">
                 <span class="activity-icon-badge">${program.image ? `<img src="${esc(imageThumb(program.image, 420))}" alt="">` : `<svg class="ic"><use href="#${activityIconFor(index)}"/></svg>`}</span>
                 <strong>${esc(name)}</strong>
                 <small>اضغط للتفاصيل</small>
               </button>
+              ${isSupervisor() ? `<button class="activity-program-delete" type="button" data-action="delete-activity-program" data-activity-id="${esc(item.id)}" data-program-index="${index}" data-program-title="${esc(name)}" aria-label="حذف البرنامج ${esc(name)}"><svg class="ic"><use href="#i-trash"/></svg> حذف البرنامج</button>` : ''}
               ${item.id === 'offline-3' ? `<a class="activity-join-link" href="${esc(program.whatsapp || PROGRAM_WHATSAPP_URL)}" target="_blank" rel="noopener noreferrer" data-action="join-reading-program">انضم</a>` : ''}
             </div>`;
           }).join('')}
         </div>` : ''}
-      ${isSupervisor() ? `<button class="btn btn-gold btn-block" type="button" id="activity-edit"><svg class="ic"><use href="#i-edit"/></svg> تعديل التعريف والأنشطة</button>` : ''}
       ${(!isGuest() && (isSupervisor() || item.id === 'offline-3')) ? `<button class="btn btn-sm btn-ghost btn-block" type="button" id="activity-add-program"><svg class="ic"><use href="#i-plus"/></svg> إضافة برنامج/كتاب للقراءة</button>` : ''}
     </div>`, (root) => {
-    const edit = root.querySelector('#activity-edit');
-    if (edit) edit.addEventListener('click', () => openActivityEditor(item, row));
     const addProg = root.querySelector('#activity-add-program');
     if (addProg) addProg.addEventListener('click', () => openActivityProgramComposer(item, row));
     if (isCompetitions) {
@@ -7775,7 +7777,8 @@ async function openWeekLeaderboardSheet() {
     const openWeekStart = toISO(startOfWeek(fromISO(anchor.date)));
     const weekStarts = [0, -1, -2, -3].map((o) => toISO(startOfWeek(addDays(fromISO(openWeekStart), o * 7))));
     const weekNumbers = [weekNum, weekNum - 1, weekNum - 2, weekNum - 3];
-    const members = (approvedMembersCache || []).filter((m) => m && m.name && String(m.role || '').toLowerCase() !== 'friend' && String(m.memberType || '').toLowerCase() !== 'friend');
+    /* نفس قائمة الطباعة: كل أعضاء النادي (مسجل وغير مسجل) حتى تتطابق الشاشة مع المطبوعة */
+    const members = getAllClubMembersForReport();
     // اللوحة تقرأ فقط مما نقله المشرف عبر «بدء أسبوع جديد» — لا قراءات مباشرة من الأعضاء
     const archiveRows = await loadWeekArchive();
     const archivedByMember = new Map();
@@ -7789,7 +7792,7 @@ async function openWeekLeaderboardSheet() {
     const rows = members.map((m) => {
       const weeks = archivedByMember.get(normalizeName(m.name)) || [0, 0, 0, 0];
       const total = weeks.reduce((sum, pages) => sum + pages, 0);
-      return { name: m.name, total, weeks, average: (total / 4).toFixed(1) };
+      return { name: m.name, total, weeks, average: total ? (total / 4).toFixed(1) : '-' };
     }).sort((a, b) => b.total - a.total || String(a.name).localeCompare(String(b.name), 'ar'));
     const podiumOrder = rows.length >= 2 ? [rows[1], rows[0], rows[2]].filter(Boolean) : rows;
     const placeOf = (m) => rows.indexOf(m) + 1;
@@ -7855,30 +7858,73 @@ function weeklyEntryCardHTML(entry, source = 'entries', weekNo = '') {
 
 function openWeekParticipantsSheet() {
   openSheet(`
-    ${sheetHead('مشاركو هذا الأسبوع', 'جاهزون لترحيل بياناتهم إلى الأسبوع الجديد', { back: true })}
+    ${sheetHead('مشاركو هذا الأسبوع', 'كل أعضاء النادي — المسجل وغير المسجل', { back: true })}
+    <div class="weekly-participants-all"><p class="deleted-items-loading">جارٍ التحميل…</p></div>
+    <h4 class="weekly-participants-details-title">تفاصيل تسجيلات هذا الأسبوع</h4>
     <div class="weekly-entry-list"><p class="deleted-items-loading">جارٍ التحميل…</p></div>
     <div class="weekly-week-archives"><span class="muted sm">جارٍ تحميل الأرشيف…</span></div>`, null, { backTo: openWeekLeaderboardSheet });
   const render = async () => {
-    const anchor = await weekAnchor();
-    const ws = toISO(startOfWeek(fromISO(anchor.date)));
-    const we = toISO(addDays(fromISO(anchor.date), 6));
-    const entries = (await collectAllMemberEntries()).filter((e) => e.date >= ws && e.date <= we);
-    const root = document.querySelector('#sheet-root');
-    const listBox = root && root.querySelector('.weekly-entry-list');
-    if (listBox) {
-      listBox.innerHTML = entries.length
-        ? entries.map((e) => weeklyEntryCardHTML(e, 'entries')).join('')
-        : '<p class="muted sm">لا يوجد مشاركون بعد هذا الأسبوع.</p>';
-      const sub = root.querySelector('.sheet-head p');
-      if (sub) sub.textContent = `جاهزون لترحيل بياناتهم إلى الأسبوع الجديد · ${toAr(entries.length)} تسجيل`;
-    }
-    const archiveBox = root && root.querySelector('.weekly-week-archives');
-    if (archiveBox) {
-      const rows = await loadWeekArchive();
-      const weeks = [...new Set(rows.map((r) => Number(r.weekNo) || 0))].filter(Boolean).sort((a, b) => b - a);
-      archiveBox.innerHTML = weeks.length
-        ? `<div class="weekly-archive-title"><svg class="ic"><use href="#i-library"/></svg> أرشيف بيانات الأعضاء</div>` + weeks.map((week) => `<button class="weekly-archive-chip" type="button" data-action="open-week-archive" data-week="${week}">بيانات الأسبوع ${toAr(week)}</button>`).join('')
-        : '<span class="muted sm">لا توجد أسابيع مؤرشفة بعد</span>';
+    try {
+      const anchor = await weekAnchor();
+      const ws = toISO(startOfWeek(fromISO(anchor.date)));
+      const we = toISO(addDays(fromISO(anchor.date), 6));
+      const entries = (await collectAllMemberEntries()).filter((e) => e.date >= ws && e.date <= we);
+      const archiveRows = await loadWeekArchive();
+      const root = document.querySelector('#sheet-root');
+      /* كل الأعضاء (مسجل وغير مسجل) مع صفحات هذا الأسبوع ومعدل آخر ٤ أسابيع — صفر و«-» لمن لا بيانات له */
+      const allMembers = getAllClubMembersForReport();
+      const weekStarts = [0, -1, -2, -3].map((o) => toISO(addDays(fromISO(ws), o * 7)));
+      const archivedByMember = new Map();
+      archiveRows.forEach((r) => {
+        const idx = weekStarts.indexOf(String(r.weekStart || ''));
+        if (idx < 0) return;
+        const key = normalizeName(r.memberName || '');
+        if (!archivedByMember.has(key)) archivedByMember.set(key, [0, 0, 0, 0]);
+        archivedByMember.get(key)[idx] += Number(r.pages || 0);
+      });
+      const thisWeekByName = new Map();
+      const thisWeekById = new Map();
+      entries.forEach((e) => {
+        const pages = Number(e.pages) || 0;
+        const nameKey = normalizeName(e.memberName || '');
+        thisWeekByName.set(nameKey, (thisWeekByName.get(nameKey) || 0) + pages);
+        if (e.memberId) thisWeekById.set(String(e.memberId), (thisWeekById.get(String(e.memberId)) || 0) + pages);
+      });
+      const memberRows = allMembers.map((m) => {
+        const thisWeek = thisWeekById.get(String(m.id || '')) || thisWeekByName.get(normalizeName(m.name)) || 0;
+        const archived = archivedByMember.get(normalizeName(m.name)) || [0, 0, 0, 0];
+        const total4 = thisWeek + archived[1] + archived[2] + archived[3];
+        return { name: m.name, registered: Boolean(m.registered), thisWeek, average: total4 ? (total4 / 4).toFixed(1) : '-' };
+      }).sort((a, b) => b.thisWeek - a.thisWeek || String(a.name).localeCompare(String(b.name), 'ar'));
+      const allBox = root && root.querySelector('.weekly-participants-all');
+      if (allBox) {
+        allBox.innerHTML = memberRows.length
+          ? `<div class="weekly-participants-head"><b>كل أعضاء النادي (${toAr(memberRows.length)})</b><span>المسجل وغير المسجل</span></div>` + memberRows.map((r) => `
+            <div class="weekly-participant-row">
+              <span class="weekly-participant-name"><b>${esc(r.name)}</b><small>${r.registered ? 'مسجل' : 'غير مسجل'}</small></span>
+              <span class="weekly-participant-pages"><strong>${toAr(r.thisWeek)}</strong> صفحة هذا الأسبوع</span>
+              <span class="weekly-participant-avg">المعدل ${r.average === '-' ? '-' : toAr(r.average)}</span>
+            </div>`).join('')
+          : '<p class="muted sm">لا يوجد أعضاء في القائمة بعد.</p>';
+      }
+      const listBox = root && root.querySelector('.weekly-entry-list');
+      if (listBox) {
+        listBox.innerHTML = entries.length
+          ? entries.map((e) => weeklyEntryCardHTML(e, 'entries')).join('')
+          : '<p class="muted sm">لا توجد تسجيلات هذا الأسبوع بعد — كل الأعضاء بصفر حاليًا.</p>';
+        const sub = root && root.querySelector('.sheet-head p');
+        if (sub) sub.textContent = `${toAr(memberRows.length)} عضوًا · ${toAr(entries.length)} تسجيل هذا الأسبوع · جاهزون لترحيل بياناتهم إلى الأسبوع الجديد`;
+      }
+      const archiveBox = root && root.querySelector('.weekly-week-archives');
+      if (archiveBox) {
+        const weeks = [...new Set(archiveRows.map((r) => Number(r.weekNo) || 0))].filter(Boolean).sort((a, b) => b - a);
+        archiveBox.innerHTML = weeks.length
+          ? `<div class="weekly-archive-title"><svg class="ic"><use href="#i-library"/></svg> أرشيف بيانات الأعضاء</div>` + weeks.map((week) => `<button class="weekly-archive-chip" type="button" data-action="open-week-archive" data-week="${week}">بيانات الأسبوع ${toAr(week)}</button>`).join('')
+          : '<span class="muted sm">لا توجد أسابيع مؤرشفة بعد</span>';
+      }
+    } catch (error) {
+      console.error('openWeekParticipantsSheet failed:', error);
+      toast('تعذر تحميل قائمة المشاركين — حدّث الصفحة وحاول مجددًا', 'info');
     }
   };
   render();
@@ -8040,9 +8086,16 @@ async function loadWeekArchive() {
   let rows = [];
   try {
     const result = await cloudRequest('getWeekArchive');
-    if (result && result.success === true && Array.isArray(result.data)) rows = result.data;
-  } catch (e) {}
-  writeWeekArchiveCache(rows);
+    if (result && result.success === true && Array.isArray(result.data)) {
+      rows = result.data;
+      writeWeekArchiveCache(rows);
+    } else {
+      /* لا نخزّن نتيجة فارغة عند فشل التحميل — المحاولة التالية (والطباعة) تعيد الجلب بدل أصفار مُخزّنة */
+      console.warn('loadWeekArchive: تعذر جلب الأرشيف، لن يُخزّن فارغًا:', result);
+    }
+  } catch (e) {
+    console.warn('loadWeekArchive: تعذر جلب الأرشيف، لن يُخزّن فارغًا:', e);
+  }
   return rows;
 }
 
@@ -10248,10 +10301,17 @@ async function handleGlobalClick(event) {
           const ws = toISO(startOfWeek(fromISO(anchor.date)));
           const we = toISO(addDays(fromISO(anchor.date), 6));
           const result = await cloudRequest('clearCurrentWeekEntries', { weekStart: ws, weekEnd: we, by: (currentMember && currentMember.name) || 'مشرف' });
-          if (!result || result.success !== true) { toast('تعذر صفر الأسبوع الحالي', 'info'); return; }
+          if (!result || result.success !== true) {
+            console.error('clearCurrentWeekEntries failed:', result);
+            const message = result && result.code === 'NOT_SUPERVISOR'
+              ? 'صفر البيانات متاح للمشرفين فقط'
+              : cleanServerError(result, 'تعذر صفر الأسبوع الحالي — لم يتغيّر شيء');
+            toast(message, 'info');
+            return;
+          }
           try { localStorage.removeItem(ENTRIES_CACHE_KEY); } catch (e) {}
           if (state) { state.entries = state.entries.filter((e) => !(e.date >= ws && e.date <= we)); saveState(); }
-          toast('تم صفر أرقام الأسبوع الحالي فقط', 'check');
+          toast(result.message || 'تم صفر أرقام الأسبوع الحالي فقط', 'check');
           closeSheet();
           setTimeout(() => openWeekLeaderboardSheet(), 340);
         }
@@ -10260,9 +10320,11 @@ async function handleGlobalClick(event) {
     }
     case 'previous-week': {
       if (!isSupervisor()) { toast('غير مصرح', 'info'); break; }
+      const anchorNow = await weekAnchor();
+      const currentNumberNow = anchorNow.number || 205;
       openConfirm({
         title: 'الرجوع للاسبوع الماضي',
-        text: 'سيصبح الأسبوع السابق هو الأسبوع المفتوح الحالي. الأسابيع المؤرشفة لا تتأثر.',
+        text: `سيصبح الأسبوع ${currentNumberNow - 1} هو الأسبوع المفتوح الحالي لتصحيح بياناته. قراءات الأسبوع ${currentNumberNow} المسجلة بتاريخها لن تُحذف وستظهر مجددًا عندما تبدأ أسبوعًا جديدًا من الأسبوع ${currentNumberNow - 1}، والأسابيع المؤرشفة لا تتأثر.`,
         confirmLabel: 'نعم، الرجوع',
         danger: false,
         onConfirm: async () => {
@@ -10271,13 +10333,21 @@ async function handleGlobalClick(event) {
           if (currentNumber <= 205) { toast('لا يوجد أسبوع سابق', 'info'); return; }
           const prevStart = toISO(addDays(fromISO(toISO(startOfWeek(fromISO(anchor.date)))), -7));
           const by = (currentMember && currentMember.name) || 'مشرف';
-          await cloudRequest('saveWeekState', { date: prevStart, number: currentNumber - 1, by });
+          const result = await cloudRequest('saveWeekState', { date: prevStart, number: currentNumber - 1, by });
+          if (!result || result.success !== true) {
+            console.error('previous-week saveWeekState failed:', result);
+            const message = result && result.code === 'NOT_SUPERVISOR'
+              ? 'الرجوع للأسبوع الماضي متاح للمشرفين فقط'
+              : cleanServerError(result, 'تعذر الرجوع للأسبوع الماضي — بقي الأسبوع الحالي كما هو');
+            toast(message, 'info');
+            return;
+          }
           try {
             localStorage.setItem(WEEK_ANCHOR_KEY, JSON.stringify({ date: prevStart, number: currentNumber - 1 }));
             localStorage.removeItem(ENTRIES_CACHE_KEY);
           } catch (e) {}
           clearWeekArchiveCache();
-          toast('تم الرجوع للأسبوع الماضي', 'check');
+          toast(result.message || `تم الرجوع للأسبوع ${currentNumber - 1}`, 'check');
           closeSheet();
           setTimeout(() => openWeekLeaderboardSheet(), 340);
         }
@@ -10307,7 +10377,11 @@ async function handleGlobalClick(event) {
             id: entryId, source, weekNo: actionEl.dataset.week || '',
             by: (currentMember && currentMember.name) || 'مشرف'
           });
-          if (!result || result.success !== true) { toast('تعذر الحذف', 'info'); return; }
+          if (!result || result.success !== true) {
+            console.error('deleteWeeklyEntry failed:', result);
+            toast(cleanServerError(result, 'تعذر حذف القراءة — لم يتغيّر شيء'), 'info');
+            return;
+          }
           if (source === 'archive') clearWeekArchiveCache();
           else { try { localStorage.removeItem(ENTRIES_CACHE_KEY); } catch (e) {} }
           toast('تم حذف القراءة', 'trash');
@@ -10854,11 +10928,16 @@ async function buildSummaryShareFile(entry) {
         onConfirm: async () => {
           const validation = await cloudRequest('validateSession');
           if (!validation || validation.success !== true || !validation.member) {
-            toast('انتهت الجلسة، سجّل الدخول من جديد ثم حاول', 'info');
+            console.error('startNewWeek: validateSession failed:', validation);
+            const validationError = String((validation && validation.error) || '');
+            toast(/fetch|timeout|abort|network/i.test(validationError)
+              ? 'تعذر الاتصال بالخادم أثناء التحقق من الجلسة، حاول مرة أخرى'
+              : 'انتهت الجلسة، سجّل الدخول من جديد ثم حاول', 'info');
             return;
           }
-          const serverRole = String(validation.member.role || '').toLowerCase();
-          if (serverRole !== 'supervisor' && serverRole !== 'admin') {
+          const serverRole = String(validation.member.role || '').trim().toLowerCase();
+          if (!['supervisor', 'admin', 'مشرف', 'مسؤول'].includes(serverRole)) {
+            console.error('startNewWeek: session role is not supervisor:', validation.member.role);
             toast('الجلسة الحالية ليست مشرفًا — سجّل الدخول بحساب المشرف', 'info');
             return;
           }
@@ -10867,6 +10946,7 @@ async function buildSummaryShareFile(entry) {
             weekNo: anchor.number || 205, by: (currentMember && currentMember.name) || 'مشرف'
           });
           if (!result || result.success !== true) {
+            console.error('startNewWeek failed:', result);
             const code = result && result.code;
             const raw = String((result && result.error) || '');
             if (code === 'NOT_SUPERVISOR') toast('بدء الأسبوع الجديد متاح للمشرفين فقط', 'info');
@@ -10901,6 +10981,55 @@ async function buildSummaryShareFile(entry) {
     case 'open-competition-join':
       openCompetitionJoinSheet(id);
       break;
+    case 'delete-activity-program': {
+      if (!isSupervisor()) { toast('حذف البرامج متاح للمشرفين فقط', 'info'); break; }
+      const activityId = actionEl.dataset.activityId || '';
+      const programIndex = Number(actionEl.dataset.programIndex);
+      const programTitle = actionEl.dataset.programTitle || 'البرنامج';
+      openConfirm({
+        title: 'حذف البرنامج',
+        text: `هل أنت متأكد من حذف «${programTitle}»؟ سيختفي من هذا النشاط مباشرة.`,
+        confirmLabel: 'نعم، حذف البرنامج',
+        danger: true,
+        onConfirm: async () => {
+          let result = await cloudRequest('deleteActivityProgram', { activityId, programIndex, title: programTitle });
+          let fallbackToastShown = false;
+          const rawError = String((result && result.error) || '');
+          /* توافق مع السكربت المنشور قبل الإجراء الجديد: المشرف يحذف عبر المسار القديم saveActivity */
+          if ((!result || result.success !== true) && /إجراء غير معروف/.test(rawError)) {
+            console.warn('deleteActivityProgram unavailable, falling back to saveActivity:', rawError);
+            const fresh = await cloudRequest('getActivities');
+            const freshRows = (fresh && Array.isArray(fresh.activities)) ? fresh.activities : [];
+            const freshRow = freshRows.find((r) => r.id === activityId);
+            if (freshRow && Number.isInteger(programIndex)) {
+              const items = (freshRow.items || []).slice();
+              if (programIndex >= 0 && programIndex < items.length) items.splice(programIndex, 1);
+              const saved = await saveClubActivity({ id: freshRow.id, type: 'activity', parentId: '', title: freshRow.title, details: freshRow.details, items, sortOrder: freshRow.sortOrder || Date.now() });
+              fallbackToastShown = !saved;
+              result = saved ? { success: true, message: 'تم حذف البرنامج' } : { success: false, error: rawError };
+            }
+          }
+          if (!result || result.success !== true) {
+            if (!fallbackToastShown) {
+              console.error('deleteActivityProgram failed:', result);
+              toast(cleanServerError(result, 'تعذر حذف البرنامج — لم يتغيّر شيء'), 'info');
+            }
+            return;
+          }
+          toast(result.message || 'تم حذف البرنامج', 'trash');
+          closeSheet();
+          setTimeout(async () => {
+            const all = CLUB_ACTIVITY_GROUPS.reduce((acc, g) => acc.concat(g.items), []);
+            const activityItem = all.find((e) => e.id === activityId);
+            if (!activityItem) return;
+            const fresh = await cloudRequest('getActivities');
+            const freshRows = (fresh && Array.isArray(fresh.activities)) ? fresh.activities : [];
+            openActivityDetails(activityItem, freshRows.find((r) => r.id === activityId) || null);
+          }, 340);
+        }
+      });
+      break;
+    }
     case 'open-activity-program': {
       const idx = Number(actionEl.dataset.index) || 0;
       const active = document.querySelector('.sheet-head h2');

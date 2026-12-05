@@ -1,5 +1,5 @@
 const QUOTES_SHEET = 'الاقتباسات';
-const CODE_VERSION = 'jalees-2026-11-25-r70';
+const CODE_VERSION = 'jalees-2026-12-05-r71';
 const BOOKS_SHEET = 'المكتبة';
 const ARTICLES_SHEET = 'المقالات';
 const BOOK_RATINGS_SHEET = 'تقييمات الكتب';
@@ -1115,7 +1115,7 @@ const ADMIN_API_ACTIONS = new Set([
   'deleteSelectionImage', 'shareSelectionFolder', 'getSelectionFolders', 'setSelectionFolder',
   'moveSelectionImage', 'moveAllSelectionImages', 'deleteAllSelectionQuotes', 'deleteAllReadingTips',
   'saveSelectionImagesToDrive', 'uploadImagesToDrive', 'deleteAllEntries', 'resetWeekState',
-  'archiveWeekEntries', 'startNewWeek', 'deleteAllWeekArchives', 'clearCurrentWeekEntries', 'deleteWeeklyEntry'
+  'archiveWeekEntries', 'startNewWeek', 'deleteAllWeekArchives', 'clearCurrentWeekEntries', 'deleteWeeklyEntry', 'deleteActivityProgram'
 ]);
 const CONSULTANT_API_ACTIONS = new Set(['answerConsultation']);
 const MEMBER_BOUND_ACTIONS = new Set([
@@ -1202,8 +1202,8 @@ function authorizeApiRequest(ss, action, data, e) {
   const token = data.authToken || params.authToken || '';
   const session = authenticateSession(ss, token);
   const member = session.member;
-  const role = String(member.role || '').toLowerCase();
-  const isSupervisor = role === 'supervisor' || role === 'admin';
+  const role = String(member.role || '').trim().toLowerCase();
+  const isSupervisor = role === 'supervisor' || role === 'admin' || role === 'مشرف' || role === 'مسؤول';
   if (ADMIN_API_ACTIONS.has(action) && !isSupervisor) {
     throw new Error('هذا الإجراء متاح للمشرفين فقط');
   }
@@ -1955,7 +1955,7 @@ function memberRecord(values) {
     id: String(values[0] || ''),
     name: String(values[1] || ''),
     email: String(values[2] || ''),
-    role: String(values[5] || 'member'),
+    role: String(values[5] || 'member').trim(),
     status: String(values[6] || 'active'),
     photo: String(values[12] || ''),
     memberType: String(values[13] || 'member').trim()
@@ -3037,10 +3037,32 @@ function doPost(e) {
     }
 
     if (action === 'saveWeekState') {
-      PropertiesService.getScriptProperties().setProperty('JALEES_WEEK_STATE', JSON.stringify({
-        date: String(data.date || ''), number: Number(data.number) || 205, by: String(data.by || '')
+      /* الرجوع للأسبوع الماضي: للمشرفين فقط، وخطوة واحدة (± أسبوع/± رقم) من الحالة الحالية — بلا قفزات اعتباطية */
+      const memberId = String(data.authenticatedMemberId || '').trim();
+      if (!memberId) return output({ success: false, code: 'NO_SESSION', error: 'انتهت الجلسة، سجّل الدخول من جديد' });
+      if (!isSupervisorMemberId(ss, memberId)) return output({ success: false, code: 'NOT_SUPERVISOR', error: 'تغيير الأسبوع المفتوح متاح للمشرفين فقط' });
+      const reqDate = String(data.date || '').slice(0, 10);
+      const reqNo = Number(data.number) || 0;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(reqDate) || !reqNo) {
+        return output({ success: false, code: 'WEEK_STATE_INVALID', error: 'تاريخ أو رقم الأسبوع المطلوب غير صالح' });
+      }
+      const props = PropertiesService.getScriptProperties();
+      let state = null;
+      try { state = JSON.parse(props.getProperty('JALEES_WEEK_STATE') || 'null'); } catch (error) { state = null; }
+      const curDate = String((state && state.date) || '').slice(0, 10);
+      const curNo = Number(state && state.number) || 0;
+      if (curNo && /^\d{4}-\d{2}-\d{2}$/.test(curDate)) {
+        const diffDays = Math.round((new Date(reqDate + 'T00:00:00').getTime() - new Date(curDate + 'T00:00:00').getTime()) / 86400000);
+        const diffNo = reqNo - curNo;
+        const allowedStep = (diffNo === -1 && diffDays === -7) || (diffNo === 0 && diffDays === 0) || (diffNo === 1 && diffDays === 7);
+        if (!allowedStep) {
+          return output({ success: false, code: 'WEEK_STATE_JUMP', error: `لا يمكن الانتقال من الأسبوع ${curNo} إلى الأسبوع ${reqNo} مباشرة — مسموح أسبوع واحد فقط في كل مرة` });
+        }
+      }
+      props.setProperty('JALEES_WEEK_STATE', JSON.stringify({
+        date: reqDate, number: reqNo, by: String(data.by || data.authenticatedMemberName || 'مشرف')
       }));
-      return output({ success: true, message: 'تم حفظ حالة الأسبوع' });
+      return output({ success: true, weekNo: reqNo, weekStart: reqDate, message: `أصبح الأسبوع ${reqNo} هو الأسبوع المفتوح الحالي` });
     }
 
     if (action === 'saveMyBook') {
@@ -4495,6 +4517,40 @@ function doPost(e) {
       throw new Error('لم أجد النشاط المطلوب');
     }
 
+    /* حذف برنامج واحد من نشاط — للمشرفين فقط، بالرقم الأصلي داخل قائمة البرامج المخزنة */
+    if (action === 'deleteActivityProgram') {
+      const memberId = String(data.authenticatedMemberId || '').trim();
+      if (!memberId) return output({ success: false, code: 'NO_SESSION', error: 'انتهت الجلسة، سجّل الدخول من جديد' });
+      if (!isSupervisorMemberId(ss, memberId)) return output({ success: false, code: 'NOT_SUPERVISOR', error: 'حذف البرامج متاح للمشرفين فقط' });
+      const activityId = String(data.activityId || '').trim();
+      if (!activityId) throw new Error('لم أجد النشاط المطلوب');
+      const programIndex = Number(data.programIndex);
+      const sheet = getActivitiesSheet(ss);
+      const lastRow = sheet.getLastRow();
+      if (lastRow < 2) throw new Error('لم أجد النشاط المطلوب');
+      const rows = sheet.getRange(2, 1, lastRow - 1, 12).getValues();
+      for (let i = 0; i < rows.length; i += 1) {
+        if (String(rows[i][0] || '') !== activityId) continue;
+        if (String(rows[i][1] || '') !== 'activity' || Number(rows[i][11])) continue;
+        const items = activityItemList(rows[i][5]);
+        if (!Number.isInteger(programIndex) || programIndex < 0 || programIndex >= items.length) {
+          throw new Error('البرنامج المطلوب حذفه غير موجود — حدّث الصفحة وحاول مجددًا');
+        }
+        let existingTitle = '';
+        try { existingTitle = String(JSON.parse(items[programIndex]).title || ''); }
+        catch (error) { existingTitle = String(items[programIndex] || '').split(/[—:：-]/)[0].trim(); }
+        const expectedTitle = String(data.title || '').trim();
+        if (expectedTitle && existingTitle && expectedTitle !== existingTitle) {
+          throw new Error('اختلف البرنامج المطلوب حذفه عن المعروض — حدّث الصفحة وحاول مجددًا');
+        }
+        items.splice(programIndex, 1);
+        sheet.getRange(i + 2, 6).setValue(safeSheetValue(JSON.stringify(items)));
+        sheet.getRange(i + 2, 11).setValue(Date.now());
+        return output({ success: true, id: activityId, items, message: 'تم حذف البرنامج' });
+      }
+      throw new Error('لم أجد النشاط المطلوب');
+    }
+
     /* ===== الأنشطة والبرامج: يحرّرها المشرف ===== */
     if (action === 'saveActivity') {
       const requester = String(data.requesterName || data.by || '').trim();
@@ -5138,6 +5194,9 @@ function doGet(e) {
     }
 
     if (action === 'deleteWeeklyEntry') {
+      const memberId = String(data.authenticatedMemberId || '').trim();
+      if (!memberId) return output({ success: false, code: 'NO_SESSION', error: 'انتهت الجلسة، سجّل الدخول من جديد' });
+      if (!isSupervisorMemberId(ss, memberId)) return output({ success: false, code: 'NOT_SUPERVISOR', error: 'حذف القراءات متاح للمشرفين فقط' });
       const source = String(data.source || '') === 'archive' ? 'archive' : 'entries';
       const id = String(data.id || '');
       if (!id) throw new Error('معرّف القراءة مطلوب');
@@ -5156,19 +5215,33 @@ function doGet(e) {
     }
 
     if (action === 'clearCurrentWeekEntries') {
+      /* صفر البيانات: للمشرفين فقط، والنطاق يُشتق من حالة الأسبوع في الخادم لا من العميل أبدًا */
+      const memberId = String(data.authenticatedMemberId || '').trim();
+      if (!memberId) return output({ success: false, code: 'NO_SESSION', error: 'انتهت الجلسة، سجّل الدخول من جديد' });
+      if (!isSupervisorMemberId(ss, memberId)) return output({ success: false, code: 'NOT_SUPERVISOR', error: 'صفر البيانات متاح للمشرفين فقط' });
+      const props = PropertiesService.getScriptProperties();
+      let state = null;
+      try { state = JSON.parse(props.getProperty('JALEES_WEEK_STATE') || 'null'); } catch (error) { state = null; }
+      const weekStart = String((state && state.date) || '').slice(0, 10);
+      const weekNo = Number(state && state.number) || 0;
+      if (!weekNo || !/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) {
+        return output({ success: false, code: 'WEEK_STATE_MISSING', error: 'لم أجد حالة الأسبوع الحالي في الخادم' });
+      }
+      const startMs = new Date(weekStart + 'T00:00:00').getTime();
+      if (!Number.isFinite(startMs)) return output({ success: false, code: 'WEEK_STATE_MISSING', error: 'تاريخ الأسبوع الحالي غير صالح' });
+      const pad = (n) => String(n).padStart(2, '0');
+      const fmt = (ms) => { const d = new Date(ms); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+      const weekEnd = fmt(startMs + 6 * 24 * 60 * 60 * 1000);
       const sheet = getEntriesSheet(ss);
-      const weekStart = String(data.weekStart || '');
-      const weekEnd = String(data.weekEnd || '');
-      if (!weekStart || !weekEnd) throw new Error('تحديد الأسبوع مطلوب');
       const lastRow = sheet.getLastRow();
-      if (lastRow < 2) return output({ success: true, removed: 0, message: 'لا توجد قراءات هذا الأسبوع' });
+      if (lastRow < 2) return output({ success: true, removed: 0, weekNo, weekStart, weekEnd, message: `لا توجد قراءات في الأسبوع الحالي (${weekNo})` });
       const rows = sheet.getRange(2, 1, lastRow - 1, ENTRY_HEADERS.length).getValues();
       let removed = 0;
       for (let i = rows.length - 1; i >= 0; i -= 1) {
         const date = String(rows[i][6] || '').slice(0, 10);
         if (date && date >= weekStart && date <= weekEnd) { sheet.deleteRow(i + 2); removed += 1; }
       }
-      return output({ success: true, removed, message: `تم حذف ${removed} قراءة لهذا الأسبوع فقط` });
+      return output({ success: true, removed, weekNo, weekStart, weekEnd, message: `تم حذف ${removed} قراءة من الأسبوع الحالي (${weekNo}) فقط — الأسابيع المؤرشفة كما هي` });
     }
 
     if (action === 'getWeekState') {
