@@ -7761,34 +7761,18 @@ async function openWeekLeaderboardSheet() {
         <span class="weekly-board-kicker">لوحة المتصدرين</span>
         <button class="weekly-participants" type="button" data-action="week-participants"><svg class="ic"><use href="#i-users"/></svg> المشاركون</button>
         <button class="weekly-share" type="button" data-action="share-sheet" data-sheet="week">مشاركة الرابط</button>
-        ${isSupervisor() ? `<button class="weekly-new-week" type="button" data-action="start-new-week">بدء أسبوع جديد</button>` : ''}
         ${isSupervisor() ? `<button class="weekly-new-week" type="button" data-action="reset-week-data" style="inset-inline-end:14px;inset-block-start:82px;background:rgba(227,100,100,.16);border-color:rgba(227,100,100,.5);color:#F3A6A6">صفر البيانات</button>` : ''}
-        ${isSupervisor() ? `<button class="weekly-new-week weekly-prev-week" type="button" data-action="previous-week">الرجوع للاسبوع الماضي</button>` : ''}
         <div class="weekly-week-number"><strong>${weekNum}</strong><span>الأسبوع القرائي</span></div>
         <h3>تقرير قراءة أعضاء نادي جليس الاسبوعي</h3>
-        <p>يُحدَّث من البيانات التي ينقلها المشرف عند بدء أسبوع جديد</p>
+        <p>يتحدّث تلقائيًا مما يسجله الأعضاء في سجل القراءة، ويبدأ أسبوع جديد كل يوم أحد</p>
       </div>
       <div class="weekly-loading"><p class="deleted-items-loading">جارٍ تحميل الترتيب…</p></div>
     </div>`, null, { backTo: openWeeklyReportSheet });
   (async () => {
-    const anchor = await weekAnchor();
-    const weekNum = anchor.number || 205;
-    // نافذة منزلقة: الأسبوع المفتوح أولًا، ثم الثلاثة قبله بالترتيب
-    const openWeekStart = toISO(startOfWeek(fromISO(anchor.date)));
-    const weekStarts = [0, -1, -2, -3].map((o) => toISO(startOfWeek(addDays(fromISO(openWeekStart), o * 7))));
-    const weekNumbers = [weekNum, weekNum - 1, weekNum - 2, weekNum - 3];
+    // نافذة منزلقة: الأسبوع الحالي أولًا، ثم الثلاثة قبله، ويتقدّم الأسبوع تلقائيًا كل يوم أحد
+    const { weekNo: weekNum, weekStarts, weekNumbers, pagesByMember: archivedByMember } = await loadWeeklyReportData();
     /* نفس قائمة الطباعة: كل أعضاء النادي (مسجل وغير مسجل) حتى تتطابق الشاشة مع المطبوعة */
-    const members = getAllClubMembersForReport();
-    // اللوحة تقرأ فقط مما نقله المشرف عبر «بدء أسبوع جديد» — لا قراءات مباشرة من الأعضاء
-    const archiveRows = await loadWeekArchive();
-    const archivedByMember = new Map();
-    archiveRows.forEach((r) => {
-      const idx = weekStarts.indexOf(String(r.weekStart || ''));
-      if (idx < 0) return;
-      const key = normalizeName(r.memberName || '');
-      if (!archivedByMember.has(key)) archivedByMember.set(key, [0, 0, 0, 0]);
-      archivedByMember.get(key)[idx] += Number(r.pages || 0);
-    });
+    const members = await getAllClubMembersForReport();
     const rows = members.map((m) => {
       const weeks = archivedByMember.get(normalizeName(m.name)) || [0, 0, 0, 0];
       const total = weeks.reduce((sum, pages) => sum + pages, 0);
@@ -7804,7 +7788,7 @@ async function openWeekLeaderboardSheet() {
       const sub = root.querySelector('.sheet-head p');
       if (sub) sub.textContent = `تقرير قراءة أعضاء نادي جليس الاسبوعي · الأسبوع ${weekNum} · ${rows.length} عضو`;
       const badge = root.querySelector('.weekly-board-head .weekly-week-number strong');
-      if (badge) badge.textContent = await clubWeekNumber();
+      if (badge) badge.textContent = weekNum;
       board.insertAdjacentHTML('beforeend', `
         <div class="weekly-podium">
           ${podiumOrder.map((m) => {
@@ -7872,7 +7856,7 @@ function openWeekParticipantsSheet() {
       const archiveRows = await loadWeekArchive();
       const root = document.querySelector('#sheet-root');
       /* كل الأعضاء (مسجل وغير مسجل) مع صفحات هذا الأسبوع ومعدل آخر ٤ أسابيع — صفر و«-» لمن لا بيانات له */
-      const allMembers = getAllClubMembersForReport();
+      const allMembers = await getAllClubMembersForReport();
       const weekStarts = [0, -1, -2, -3].map((o) => toISO(addDays(fromISO(ws), o * 7)));
       const archivedByMember = new Map();
       archiveRows.forEach((r) => {
@@ -7962,40 +7946,77 @@ function printHijriDateHtml() {
   }).join('');
 }
 
-function getAllClubMembersForReport() {
-  const tokens = (name) => normalizeName(name).replace(/[.,]/g, '').split(/\s+/).filter((t) => t && t !== 'بن' && t !== 'آل');
-  const list = (MEMBERS || []).map((m) => ({ name: m.name, id: m.id, registered: false }));
-  const approved = (approvedMembersCache || []).filter((m) => m && m.name
+/* أعضاء التقرير الأسبوعي: الأعضاء الحقيقيون المعتمدون فقط (من قاعدة البيانات)، بدون «صديق جليس»، وبدون أي أسماء تجريبية من الكود */
+async function getAllClubMembersForReport() {
+  if (!approvedMembersCache || !approvedMembersCache.length) await refreshApprovedMembersCache();
+  const seen = new Set();
+  /* حساب تجريبي (JAL) مستبعد من التقرير فقط، دون أي تعديل على بياناته في الخادم */
+  const excluded = new Set(['jal']);
+  return (approvedMembersCache || []).filter((m) => m && !excluded.has(String(m.name || '').trim().toLowerCase())).filter((m) => m && String(m.name || '').trim()
     && String(m.role || '').toLowerCase() !== 'friend'
-    && String(m.memberType || '').toLowerCase() !== 'friend');
-  approved.forEach((member) => {
-    const at = tokens(member.name);
-    const found = list.find((entry) => {
-      const et = tokens(entry.name);
-      return et.length && at.length && et.every((t) => at.includes(t));
-    });
-    if (found) found.registered = true;
-    else list.push({ name: member.name, id: member.id || member.name, registered: true });
+    && String(m.memberType || '').toLowerCase() !== 'friend'
+    && !String(m.role || '').toLowerCase().includes('friend')).filter((m) => {
+    const key = normalizeName(m.name);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).map((m) => ({ name: m.name, id: m.id || m.name, registered: true }));
+}
+
+/* بيانات التقرير الأسبوعي: تُحسب مباشرة من سجلات القراءة (حسب تاريخ كل قراءة) مع الأرشيف القديم،
+   فيدخل ما يسجله العضو في التقرير فورًا، ويبدأ الأسبوع الجديد تلقائيًا كل يوم أحد (بتوقيت الرياض). */
+function reportWeekStartISO(iso) {
+  const [y, m, d] = String(iso || '').slice(0, 10).split('-').map(Number);
+  const t = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+  t.setUTCDate(t.getUTCDate() - t.getUTCDay());
+  return t.toISOString().slice(0, 10);
+}
+function reportAddDaysISO(iso, days) {
+  const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  t.setUTCDate(t.getUTCDate() + days);
+  return t.toISOString().slice(0, 10);
+}
+function reportTodayISO() {
+  try { return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Riyadh' }); } catch (e) { return toISO(new Date()); }
+}
+async function loadWeeklyReportData() {
+  const anchor = await weekAnchor();
+  const anchorStart = reportWeekStartISO(anchor.date);
+  const weekNoOf = (iso) => {
+    const diff = Date.parse(reportWeekStartISO(iso) + 'T00:00:00Z') - Date.parse(anchorStart + 'T00:00:00Z');
+    return (Number(anchor.number) || 205) + Math.round(diff / (7 * 24 * 3600 * 1000));
+  };
+  const today = reportTodayISO();
+  const currentStart = reportWeekStartISO(today);
+  const currentNo = weekNoOf(today);
+  const weekStarts = [0, 1, 2, 3].map((k) => reportAddDaysISO(currentStart, -7 * k));
+  const weekNumbers = [0, 1, 2, 3].map((k) => currentNo - k);
+  const [entries, archiveRows] = await Promise.all([collectAllMemberEntries(), loadWeekArchive()]);
+  const byKey = new Map();
+  (archiveRows || []).forEach((r) => {
+    const key = String(r.id || '').replace(/^wa-\d+-/, '');
+    if (key) byKey.set(key, { name: r.memberName, pages: r.pages, date: String(r.date || r.weekStart || '').slice(0, 10) });
   });
-  return list;
+  (entries || []).forEach((e) => {
+    const key = String(e.id || '');
+    if (key) byKey.set(key, { name: e.memberName, pages: e.pages, date: String(e.date || '').slice(0, 10) });
+  });
+  const pagesByMember = new Map();
+  byKey.forEach((r) => {
+    if (!r.date) return;
+    const idx = weekStarts.indexOf(reportWeekStartISO(r.date));
+    if (idx < 0) return;
+    const key = normalizeName(r.name || '');
+    if (!pagesByMember.has(key)) pagesByMember.set(key, [0, 0, 0, 0]);
+    pagesByMember.get(key)[idx] += Number(r.pages || 0);
+  });
+  return { weekNo: currentNo, weekStarts, weekNumbers, pagesByMember };
 }
 
 async function buildWeeklyPrintReport() {
-  const anchor = await weekAnchor();
-  const openWeekStart = toISO(startOfWeek(fromISO(anchor.date)));
-  const weekNo = Number(anchor.number) || 205;
-  const weekStarts = [0, -1, -2, -3].map((o) => toISO(startOfWeek(addDays(fromISO(openWeekStart), o * 7))));
-  const weekNumbers = [weekNo, weekNo - 1, weekNo - 2, weekNo - 3];
-  const archiveRows = await loadWeekArchive();
-  const archivedByMember = new Map();
-  archiveRows.forEach((row) => {
-    const idx = weekStarts.indexOf(String(row.weekStart || ''));
-    if (idx < 0) return;
-    const key = normalizeName(row.memberName || '');
-    if (!archivedByMember.has(key)) archivedByMember.set(key, [0, 0, 0, 0]);
-    archivedByMember.get(key)[idx] += Number(row.pages || 0);
-  });
-  const allMembers = getAllClubMembersForReport();
+  const { weekNo, weekNumbers, pagesByMember: archivedByMember } = await loadWeeklyReportData();
+  const allMembers = await getAllClubMembersForReport();
   const rows = allMembers.map((member) => {
     const weeks = archivedByMember.get(normalizeName(member.name)) || [0, 0, 0, 0];
     const total = weeks.reduce((sum, pages) => sum + pages, 0);
@@ -8032,8 +8053,8 @@ async function buildWeeklyPrintReport() {
           <th rowspan="2">م</th>
           <th rowspan="2">الاسم</th>
           <th colspan="4">الأسابيع</th>
-          <th rowspan="2">الإجمالي</th>
-          <th rowspan="2">المعدل</th>
+          <th rowspan="2" class="print-th-total">الإجمالي</th>
+          <th rowspan="2" class="print-th-average">المعدل</th>
         </tr>
         <tr>${weekNumbers.map((n) => `<th>${printBidiNumber(n)}</th>`).join('')}</tr>
       </thead>
