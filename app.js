@@ -6793,11 +6793,7 @@ function openActivityDetails(item, row) {
   const details = (row && row.details) || item.details || '';
   const fullList = (row && Array.isArray(row.items)) ? row.items : [];
   /* نحتفظ برقم العنصر الأصلي في القائمة المخزنة ليعرف زر الحذف أي برنامج يحذف بالضبط */
-  const displayEntries = fullList.map((line, index) => ({ line, index })).filter((entry) => {
-    if (item.id !== 'offline-3') return true;
-    const p = parseActivityItem(entry.line);
-    return normalizeName(p.title || '') === normalizeName('خلاصات الكتب');
-  });
+  const displayEntries = fullList.map((line, index) => ({ line, index }));
   const list = displayEntries.map((entry) => entry.line);
   const isCompetitions = item.id === 'offline-2';
   openSheet(`
@@ -11038,7 +11034,7 @@ async function buildSummaryShareFile(entry) {
       const rows = (result && Array.isArray(result.activities)) ? result.activities : [];
       const row = rows.find((r) => item && r.id === item.id);
       let list = (row && Array.isArray(row.items)) ? row.items : (item ? item.items : []);
-      if (item && item.id === 'offline-3') {
+      if (false) {
         list = list.filter((line) => normalizeName(parseActivityItem(line).title || '') === normalizeName('خلاصات الكتب'));
       }
       const program = parseActivityItem(list[idx]);
