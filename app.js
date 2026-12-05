@@ -7966,7 +7966,9 @@ function printHijriDateHtml() {
 async function getAllClubMembersForReport() {
   if (!approvedMembersCache || !approvedMembersCache.length) await refreshApprovedMembersCache();
   const seen = new Set();
-  return (approvedMembersCache || []).filter((m) => m && String(m.name || '').trim()
+  /* حساب تجريبي (JAL) مستبعد من التقرير فقط، دون أي تعديل على بياناته في الخادم */
+  const excluded = new Set(['jal']);
+  return (approvedMembersCache || []).filter((m) => m && !excluded.has(String(m.name || '').trim().toLowerCase())).filter((m) => m && String(m.name || '').trim()
     && String(m.role || '').toLowerCase() !== 'friend'
     && String(m.memberType || '').toLowerCase() !== 'friend'
     && !String(m.role || '').toLowerCase().includes('friend')).filter((m) => {
