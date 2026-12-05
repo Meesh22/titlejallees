@@ -7950,8 +7950,8 @@ function printHijriDateHtml() {
 async function getAllClubMembersForReport() {
   if (!approvedMembersCache || !approvedMembersCache.length) await refreshApprovedMembersCache();
   const seen = new Set();
-  /* حساب تجريبي (JAL) مستبعد من التقرير فقط، دون أي تعديل على بياناته في الخادم */
-  const excluded = new Set(['jal']);
+  /* حسابات مستبعدة من التقرير فقط (JAL تجريبي، ومشرف نادي جليس حساب إداري)، دون أي تعديل على بياناتها في الخادم */
+  const excluded = new Set(['jal', 'مشرف نادي جليس']);
   return (approvedMembersCache || []).filter((m) => m && !excluded.has(String(m.name || '').trim().toLowerCase())).filter((m) => m && String(m.name || '').trim()
     && String(m.role || '').toLowerCase() !== 'friend'
     && String(m.memberType || '').toLowerCase() !== 'friend'
